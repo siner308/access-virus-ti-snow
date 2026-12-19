@@ -1,0 +1,113 @@
+// host.h - TI Revive VST3 플러그인을 앱 안에서 띄우는 최소 VST3 호스트.
+// 플러그인은 SingleComponentEffect(컴포넌트와 컨트롤러가 한 객체)라서 연결 프록시 없이 한 인스턴스만 다룬다.
+// 오디오 스레드: render(). UI/MIDI 스레드: sendMidi(), queueParam(), setPattern() 등 (뮤텍스 try_lock으로 넘김).
+#pragma once
+#include <array>
+#include <atomic>
+#include <bitset>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace Steinberg {
+class IPlugView;
+}
+
+namespace vs {
+
+// 시퀀서 패턴: 칸 하나 = 16분음표 하나
+struct SeqPattern {
+    static constexpr int kMaxSteps = 64;
+    int steps = 16;
+    int channel = 0;        // MIDI 채널 0..15 (Snow의 파트 1~4 = 채널 1~4)
+    float gate = 0.5f;      // 한 칸 길이 중 노트가 눌려 있는 비율
+    uint8_t velocity = 100;
+    std::array<std::bitset<128>, kMaxSteps> on{};
+};
+
+enum class PluginKind { Snow, TI };
+
+class Engine {
+public:
+    Engine();
+    ~Engine();
+
+    bool load(const std::string &vst3Path, PluginKind kind, std::string &error);
+    void unload();
+    bool loaded() const { return impl_ != nullptr; }
+
+    bool start(double sampleRate, int maxBlock, std::string &error); // setupProcessing + 활성화
+    void stop();
+    bool active() const { return active_.load(); }
+
+    // 오디오 스레드: 플러그인 Out 1(Virus의 USB 1 출력)을 L/R로 채운다
+    void render(float *left, float *right, int frames);
+    // 지난 호출 이후 출력의 최대 절댓값(0..1+)을 돌려주고 0으로 되돌린다 (UI 스레드, 레벨 표시용)
+    float takeOutputPeak() { return outPeak_.exchange(0.f); }
+
+    Steinberg::IPlugView *createEditor(); // 호출자가 release
+
+    std::vector<uint8_t> state();
+    bool setState(const std::vector<uint8_t> &data);
+
+    // 아무 스레드: 3바이트 MIDI 메시지 하나 (노트, CC, 피치벤드, 애프터터치)
+    void sendMidi(uint8_t status, uint8_t d1, uint8_t d2);
+    void allNotesOff(int channel);
+    // 에디터에서 바뀐 파라미터를 다음 블록의 입력 파라미터로 되돌려 준다 (DAW가 하는 것과 같다)
+    void queueParam(uint32_t id, double value);
+
+    void setPattern(const SeqPattern &p);
+    void setTempo(double bpm);
+    void setPlaying(bool playing);
+    bool playing() const { return playingWanted_.load(); }
+    double tempo() const { return tempoWanted_.load(); }
+    int playStep() const { return playStep_.load(); } // 재생 중인 칸, 멈춤이면 -1
+
+private:
+    struct Impl;
+    struct Msg {
+        uint8_t s, d1, d2;
+    };
+    struct ParamMsg {
+        uint32_t id;
+        double v;
+    };
+    void processBlock(float *left, float *right, int n);
+    void addMidi(const Msg &m, int offset);
+    void runSequencer(int n);
+
+    Impl *impl_ = nullptr;
+    std::atomic<bool> active_{false};
+    std::atomic<float> outPeak_{0.f};
+
+    // UI/MIDI 스레드 → 오디오 스레드
+    std::mutex lock_;
+    std::vector<Msg> pendingMidi_, midiScratch_;
+    std::vector<ParamMsg> pendingParams_, paramScratch_;
+    SeqPattern seqShared_;
+    bool seqDirty_ = false;
+    std::atomic<double> tempoWanted_{120.0};
+    std::atomic<bool> playingWanted_{false};
+    std::atomic<int> playStep_{-1};
+
+    // 오디오 스레드 전용
+    SeqPattern seq_;
+    bool seqPlaying_ = false;
+    double seqTempo_ = 120.0;
+    int64_t seqAbs_ = 0;          // 재생 시작부터 센 샘플
+    int64_t totalSamples_ = 0;    // 시작부터 센 샘플 (continuous time)
+    int seqChannel_ = 0;
+    std::array<int64_t, 128> held_{}; // 시퀀서가 누른 노트의 뗄 시점 (seqAbs_ 기준), -1 = 안 누름
+    struct SeqEv {
+        int offset;
+        bool on;
+        uint8_t pitch;
+    };
+    std::vector<SeqEv> seqEvents_;
+    double sampleRate_ = 48000;
+    int maxBlock_ = 512;
+};
+
+} // namespace vs

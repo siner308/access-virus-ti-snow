@@ -1,0 +1,934 @@
+// main.mm - Virus Standalone 앱: 창(원래 Virus Control 화면 + 키보드/시퀀서 패널), 메뉴, 시작/종료 순서
+#import <AVFoundation/AVFoundation.h>
+#import <Cocoa/Cocoa.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+#import "access_setup.h"
+#import "keyboard_view.h"
+#import "lang.h"
+#import "sequencer_view.h"
+#include "audio_output.h"
+#include "host.h"
+#include "midi_input.h"
+#include <algorithm>
+#include <cmath>
+#include "pluginterfaces/gui/iplugview.h"
+
+using namespace Steinberg;
+
+@class VSAppDelegate;
+
+@interface VSAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, VSNoteSink, VSSequencerDelegate>
+- (BOOL)editorWantsWidth:(int)w height:(int)h;
+@end
+
+// 플러그인 에디터가 크기를 바꾸려 할 때 (확대/축소 메뉴 등)
+struct VSPlugFrame : IPlugFrame {
+    __weak VSAppDelegate *app = nil;
+    bool inResize = false;
+    tresult PLUGIN_API resizeView(IPlugView *view, ViewRect *r) override
+    {
+        if (!r || inResize)
+            return kResultFalse;
+        inResize = true;
+        const BOOL ok = [app editorWantsWidth:r->getWidth() height:r->getHeight()];
+        if (ok)
+            view->onSize(r); // VST3 규칙: 호스트가 창을 바꾼 뒤 onSize로 알려 준다
+        inResize = false;
+        return ok ? kResultTrue : kResultFalse;
+    }
+    tresult PLUGIN_API queryInterface(const TUID iid, void **obj) override
+    {
+        if (FUnknownPrivate::iidEqual(iid, IPlugFrame::iid) || FUnknownPrivate::iidEqual(iid, FUnknown::iid)) {
+            *obj = static_cast<IPlugFrame *>(this);
+            return kResultOk;
+        }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    uint32 PLUGIN_API addRef() override { return 1000; }
+    uint32 PLUGIN_API release() override { return 1000; }
+};
+
+@interface VSFlipped : NSView
+@end
+@implementation VSFlipped
+- (BOOL)isFlipped { return YES; }
+- (BOOL)clipsToBounds { return YES; }
+- (void)drawRect:(NSRect)r
+{
+    // macOS 14 SDK부터 clipsToBounds가 기본 NO라 r이 뷰 밖까지 올 수 있다: 패널이 위의 플러그인 에디터를
+    // 덮어 칠하던 원인이라 뷰 안으로 자른다
+    [[NSColor colorWithWhite:0.22 alpha:1] setFill];
+    NSRectFill(NSIntersectionRect(r, self.bounds));
+}
+@end
+
+// 창의 내용 뷰 (뒤집지 않음, 아래가 0): 에디터는 맨 위, 패널은 그 아래에 relayout이 y를 계산해 둔다
+@interface VSRoot : NSView
+@end
+@implementation VSRoot
+- (void)drawRect:(NSRect)r
+{
+    [[NSColor colorWithWhite:0.22 alpha:1] setFill];
+    NSRectFill(NSIntersectionRect(r, self.bounds));
+}
+@end
+
+// 플러그인 에디터를 담는 뷰 (그리는 것 없음)
+@interface VSEditorHost : NSView
+@end
+@implementation VSEditorHost
+@end
+
+static NSString *const kDefKind = @"pluginKind";       // "snow" | "ti"
+static NSString *const kDefOutput = @"outputDeviceUID"; // 비어 있으면 시스템 기본 출력
+static NSString *const kDefPanel = @"panelVisible";
+static NSString *const kDefPattern = @"pattern";
+static NSString *const kDefTempo = @"tempo";
+static NSString *const kDefKbLow = @"keyboardLowNote";
+static NSString *const kDefGridLow = @"gridLowNote";
+
+static NSString *supportDir(void)
+{
+    NSString *base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *d = [base stringByAppendingPathComponent:@"Virus Standalone"];
+    [NSFileManager.defaultManager createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil];
+    return d;
+}
+
+@implementation VSAppDelegate {
+    vs::Engine _engine;
+    vs::AudioOutput _audio;
+    vs::MidiInput _midi;
+    vs::SeqPattern _pattern;
+    vs::PluginKind _kind;
+    IPlugView *_view;
+    VSPlugFrame _frame;
+    int _editorW, _editorH;
+    BOOL _panelVisible;
+    int _stepHeld; // 스텝 입력: 지금 눌려 있는 건반 수 (모두 떼면 다음 칸으로)
+    int _cursorStep;
+    int _ticks;
+
+    NSWindow *_window;
+    VSEditorHost *_editorHost;
+    VSFlipped *_panel;
+    float _level;
+    BOOL _duplicate;
+    VSSequencerView *_seqView;
+    VSKeyboardView *_kbView;
+    NSButton *_playButton, *_stepInput, *_clearButton;
+    NSTextField *_bpmField, *_status;
+    NSStepper *_bpmStepper;
+    NSPopUpButton *_stepsPopup, *_channelPopup;
+    NSSlider *_velSlider, *_gateSlider;
+    NSMutableArray<NSArray<NSView *> *> *_groups; // 툴바 줄바꿈 배치 단위
+    NSTimer *_timer;
+}
+
+// MARK: - 시작
+
+- (void)applicationDidFinishLaunching:(NSNotification *)n
+{
+    // 한 번에 하나만 실행한다: Virus는 한 프로그램만 쓸 수 있어서, 두 번째 인스턴스는 연결을 기다리며 소리가 안 난다
+    NSString *myId = NSBundle.mainBundle.bundleIdentifier;
+    for (NSRunningApplication *a in [NSRunningApplication runningApplicationsWithBundleIdentifier:myId])
+        if (a.processIdentifier != NSProcessInfo.processInfo.processIdentifier) {
+            [a activateWithOptions:0];
+            _duplicate = YES; // 종료할 때 패턴/상태를 저장하지 않는다 (빈 값으로 덮어쓰지 않게)
+            [NSApp terminate:nil];
+            return;
+        }
+    NSString *bundle = NSBundle.mainBundle.bundlePath;
+    // 앱 안에 든 broker를 쓰게 한다 (TI Revive를 따로 설치하지 않아도 된다)
+    setenv("TIREVIVE_BROKER", [bundle stringByAppendingPathComponent:@"Contents/Helpers/tirevive-broker"].UTF8String, 1);
+    // 원래 Access 스킨(Access 로고가 있는 헤더)만 쓴다
+    setenv("VTI_SKIN_MODERN", "0", 1);
+    _frame.app = self;
+    _cursorStep = -1;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d registerDefaults:@{kDefKind : @"snow", kDefPanel : @YES, kDefTempo : @120, kDefKbLow : @48, kDefGridLow : @48}];
+    _kind = [[d stringForKey:kDefKind] isEqualToString:@"ti"] ? vs::PluginKind::TI : vs::PluginKind::Snow;
+    _panelVisible = [d boolForKey:kDefPanel];
+    [self loadPattern];
+    _engine.setTempo([d doubleForKey:kDefTempo]);
+    [self buildMenu];
+    VSQuietPluginPages();
+    [self requestMicrophone:^{
+      [self ensureAccess:^{
+        [self startAll];
+      }];
+    }];
+}
+
+// macOS는 Virus의 USB 오디오를 마이크 권한이 있는 앱에만 준다
+- (void)requestMicrophone:(void (^)(void))next
+{
+    const AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (st == AVAuthorizationStatusNotDetermined) {
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                                 completionHandler:^(BOOL granted) {
+                                   dispatch_async(dispatch_get_main_queue(), next);
+                                 }];
+        return;
+    }
+    if (st == AVAuthorizationStatusDenied || st == AVAuthorizationStatusRestricted) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = L(@"마이크 권한이 꺼져 있습니다", @"Microphone access is off");
+        a.informativeText = L(@"Virus의 소리는 macOS에서 입력 장치로 들어옵니다. 시스템 설정 > 개인정보 보호 및 보안 > 마이크에서 "
+                              @"Virus Standalone을 켜야 소리가 납니다. (편집과 MIDI는 권한 없이도 됩니다)",
+                              @"macOS delivers the Virus' sound as an input device. Turn on Virus Standalone in System Settings > "
+                              @"Privacy & Security > Microphone to hear it. (Editing and MIDI work without it.)");
+        [a runModal];
+    }
+    next();
+}
+
+- (void)ensureAccess:(void (^)(void))next
+{
+    NSString *loc = VSAccessLocation();
+    if (loc) {
+        if (loc.length)
+            setenv("VTI_ACCESS_DIR", loc.UTF8String, 1);
+        next();
+        return;
+    }
+    // 테스트·자동화용: VS_ACCESS_PKG로 설치 파일 경로를 주면 묻지 않고 꺼낸다
+    if (const char *env = getenv("VS_ACCESS_PKG")) {
+        NSString *err = nil;
+        if (VSInstallAccessFromPkg([NSURL fileURLWithPath:@(env)], &err)) {
+            [self ensureAccess:next];
+            return;
+        }
+    }
+    NSAlert *a = [NSAlert new];
+    a.messageText = L(@"Access 설치 파일이 필요합니다", @"The Access installer is needed");
+    a.informativeText = L(@"갖고 계신 \"Virus TI Software Suite ….pkg\"를 선택하세요. 설치는 하지 않고, 화면 이미지·파라미터 정의·ROM "
+                          @"뱅크·팩토리 패치만 이 앱의 폴더로 꺼냅니다. (관리자 암호 필요 없음)",
+                          @"Choose your \"Virus TI Software Suite ….pkg\". Nothing is installed: only the skin, the parameter "
+                          @"definitions, the ROM banks and the factory patches are copied into this app's folder. (No admin "
+                          @"password needed.)");
+    [a addButtonWithTitle:L(@"설치 파일 선택…", @"Choose Installer…")];
+    [a addButtonWithTitle:L(@"종료", @"Quit")];
+    if ([a runModal] != NSAlertFirstButtonReturn) {
+        [NSApp terminate:nil];
+        return;
+    }
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    p.allowedContentTypes = @[ [UTType typeWithFilenameExtension:@"pkg"] ];
+    p.message = L(@"Virus TI Software Suite 설치 파일(.pkg)을 선택하세요", @"Choose the Virus TI Software Suite installer (.pkg)");
+    if ([p runModal] != NSModalResponseOK || !p.URL) {
+        [self ensureAccess:next];
+        return;
+    }
+    NSURL *pkg = p.URL;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      NSString *err = nil;
+      const BOOL ok = VSInstallAccessFromPkg(pkg, &err);
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (!ok) {
+            NSAlert *f = [NSAlert new];
+            f.messageText = L(@"설치 파일에서 Virus 파일을 꺼내지 못했습니다", @"Could not copy the Virus files from the installer");
+            f.informativeText = err ?: @"";
+            [f runModal];
+        }
+        [self ensureAccess:next];
+      });
+    });
+}
+
+- (void)startAll
+{
+    NSArray *drivers = VSConflictingDrivers();
+    if (drivers.count) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = L(@"Virus를 붙잡는 다른 드라이버가 설치돼 있습니다", @"Another Virus driver is installed");
+        a.informativeText = [NSString
+            stringWithFormat:L(@"아래 드라이버가 Virus의 USB를 먼저 잡으면 이 앱이 연결하지 못합니다. 다른 곳으로 옮기고 재시동하세요.\n\n%@",
+                               @"If one of these drivers takes the Virus' USB first, this app cannot connect. Move it away and "
+                               @"restart the Mac.\n\n%@"),
+                             [drivers componentsJoinedByString:@"\n"]];
+        [a runModal];
+    }
+    vs::Engine *engine = &_engine;
+    std::string err;
+    _midi.open([engine](uint8_t s, uint8_t d1, uint8_t d2) { engine->sendMidi(s, d1, d2); }, err);
+    [self loadPlugin];
+}
+
+- (NSString *)statePath
+{
+    return [supportDir() stringByAppendingPathComponent:_kind == vs::PluginKind::Snow ? @"state-snow.vststate"
+                                                                                       : @"state-ti.vststate"];
+}
+
+- (void)loadPlugin
+{
+    NSString *vst3 = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Contents/PlugIns/TI Revive.vst3"];
+    std::string err;
+    if (!_engine.load(vst3.UTF8String, _kind, err)) {
+        [self fail:L(@"플러그인을 불러오지 못했습니다", @"Could not load the plug-in") detail:@(err.c_str())];
+        return;
+    }
+    if (NSData *st = [NSData dataWithContentsOfFile:[self statePath]]) {
+        std::vector<uint8_t> v((const uint8_t *)st.bytes, (const uint8_t *)st.bytes + st.length);
+        _engine.setState(v);
+    }
+    [self openAudio];
+    [self buildWindow];
+    _engine.setPattern(_pattern);
+}
+
+- (void)openAudio
+{
+    _audio.close();
+    _engine.stop();
+    NSString *uid = [NSUserDefaults.standardUserDefaults stringForKey:kDefOutput];
+    AudioDeviceID dev = uid.length ? vs::AudioOutput::deviceForUID(uid.UTF8String) : 0;
+    vs::Engine *engine = &_engine;
+    std::string err;
+    if (!_audio.open(dev, [engine](float *l, float *r, int n) { engine->render(l, r, n); }, err)) {
+        [self fail:L(@"오디오 출력 장치를 열지 못했습니다", @"Could not open the audio output") detail:@(err.c_str())];
+        return;
+    }
+    if (!_engine.start(_audio.sampleRate(), _audio.bufferFrames(), err)) {
+        [self fail:L(@"플러그인을 시작하지 못했습니다", @"Could not start the plug-in") detail:@(err.c_str())];
+        return;
+    }
+    _audio.start();
+    [self updateStatus];
+}
+
+- (void)fail:(NSString *)msg detail:(NSString *)detail
+{
+    NSAlert *a = [NSAlert new];
+    a.messageText = msg;
+    a.informativeText = detail ?: @"";
+    [a runModal];
+}
+
+// MARK: - 창
+
+- (void)buildWindow
+{
+    _view = _engine.createEditor();
+    if (!_view) {
+        [self fail:L(@"플러그인 화면을 만들지 못했습니다", @"Could not create the plug-in editor") detail:nil];
+        return;
+    }
+    ViewRect r;
+    _view->getSize(&r);
+    _editorW = MAX(200, r.getWidth());
+    _editorH = MAX(100, r.getHeight());
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, _editorW, _editorH)
+                                          styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                                    NSWindowStyleMaskMiniaturizable
+                                            backing:NSBackingStoreBuffered
+                                              defer:NO];
+    _window.releasedWhenClosed = NO;
+    _window.delegate = self;
+    _window.title = _kind == vs::PluginKind::Snow ? @"Virus TI Snow" : @"Virus TI";
+    VSRoot *content = [[VSRoot alloc] initWithFrame:NSMakeRect(0, 0, _editorW, _editorH)];
+    _window.contentView = content;
+    _editorHost = [[VSEditorHost alloc] initWithFrame:NSMakeRect(0, 0, _editorW, _editorH)];
+    [content addSubview:_editorHost];
+    [self buildPanel:content];
+    [self relayout];
+    _view->setFrame(&_frame);
+    if (_view->isPlatformTypeSupported(kPlatformTypeNSView) == kResultTrue)
+        _view->attached((__bridge void *)_editorHost, kPlatformTypeNSView);
+    if (![_window setFrameUsingName:@"VirusStandaloneMain"])
+        [_window center];
+    [self relayout]; // 저장된 위치를 쓴 뒤 크기를 현재 에디터에 다시 맞춘다
+    _window.frameAutosaveName = @"VirusStandaloneMain";
+    [_window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 30 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+}
+
+- (void)tearDownWindow
+{
+    [_timer invalidate];
+    _timer = nil;
+    [_kbView allUp];
+    if (_view) {
+        _view->setFrame(nullptr);
+        _view->removed();
+        _view->release();
+        _view = nullptr;
+    }
+    _window.delegate = nil;
+    [_window orderOut:nil];
+    _window = nil;
+}
+
+- (BOOL)editorWantsWidth:(int)w height:(int)h
+{
+    _editorW = w;
+    _editorH = h;
+    [self relayout];
+    return YES;
+}
+
+static NSTextField *makeLabel(NSString *s)
+{
+    NSTextField *t = [NSTextField labelWithString:s];
+    t.font = [NSFont systemFontOfSize:11];
+    t.textColor = [NSColor colorWithWhite:0.85 alpha:1];
+    [t sizeToFit];
+    return t;
+}
+
+- (void)buildPanel:(NSView *)content
+{
+    _panel = [[VSFlipped alloc] initWithFrame:NSZeroRect];
+    [content addSubview:_panel];
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    const NSControlSize small = NSControlSizeSmall;
+    NSFont *f = [NSFont systemFontOfSize:11];
+
+    _playButton = [NSButton buttonWithTitle:L(@"▶ 재생", @"▶ Play") target:self action:@selector(togglePlay)];
+    _playButton.controlSize = small, _playButton.font = f;
+    _playButton.frame = NSMakeRect(0, 0, 70, 22);
+
+    _bpmField = [NSTextField textFieldWithString:@""];
+    _bpmField.controlSize = small, _bpmField.font = f;
+    _bpmField.frame = NSMakeRect(0, 0, 40, 20);
+    _bpmField.target = self, _bpmField.action = @selector(bpmEdited:);
+    _bpmStepper = [NSStepper new];
+    _bpmStepper.controlSize = small;
+    _bpmStepper.minValue = 20, _bpmStepper.maxValue = 300, _bpmStepper.increment = 1;
+    _bpmStepper.frame = NSMakeRect(0, 0, 15, 22);
+    _bpmStepper.target = self, _bpmStepper.action = @selector(bpmStepped:);
+    [self showTempo:_engine.tempo()];
+
+    _stepsPopup = [NSPopUpButton new];
+    _stepsPopup.controlSize = small, _stepsPopup.font = f;
+    for (NSString *s in @[ @"8", @"16", @"32", @"64" ])
+        [_stepsPopup addItemWithTitle:s];
+    [_stepsPopup selectItemWithTitle:[NSString stringWithFormat:@"%d", _pattern.steps]];
+    _stepsPopup.frame = NSMakeRect(0, 0, 56, 22);
+    _stepsPopup.target = self, _stepsPopup.action = @selector(stepsChanged:);
+
+    _channelPopup = [NSPopUpButton new];
+    _channelPopup.controlSize = small, _channelPopup.font = f;
+    for (int c = 1; c <= 16; c++)
+        [_channelPopup addItemWithTitle:[NSString stringWithFormat:@"%d", c]];
+    [_channelPopup selectItemAtIndex:_pattern.channel];
+    _channelPopup.frame = NSMakeRect(0, 0, 52, 22);
+    _channelPopup.target = self, _channelPopup.action = @selector(channelChanged:);
+
+    _velSlider = [NSSlider sliderWithValue:_pattern.velocity minValue:1 maxValue:127 target:self action:@selector(velChanged:)];
+    _velSlider.controlSize = small;
+    _velSlider.frame = NSMakeRect(0, 0, 70, 20);
+    _gateSlider = [NSSlider sliderWithValue:_pattern.gate minValue:0.05 maxValue:0.98 target:self action:@selector(gateChanged:)];
+    _gateSlider.controlSize = small;
+    _gateSlider.frame = NSMakeRect(0, 0, 60, 20);
+
+    _stepInput = [NSButton checkboxWithTitle:L(@"스텝 입력", @"Step input") target:self action:@selector(stepInputChanged:)];
+    _stepInput.controlSize = small, _stepInput.font = f;
+    [_stepInput sizeToFit];
+    _stepInput.attributedTitle = [[NSAttributedString alloc]
+        initWithString:L(@"스텝 입력", @"Step input")
+            attributes:@{NSForegroundColorAttributeName : [NSColor colorWithWhite:0.85 alpha:1], NSFontAttributeName : f}];
+
+    _clearButton = [NSButton buttonWithTitle:L(@"지우기", @"Clear") target:self action:@selector(clearPattern:)];
+    _clearButton.controlSize = small, _clearButton.font = f;
+    _clearButton.frame = NSMakeRect(0, 0, 58, 22);
+
+    _groups = [NSMutableArray array];
+    [_groups addObject:@[ _playButton ]];
+    [_groups addObject:@[ makeLabel(@"BPM"), _bpmField, _bpmStepper ]];
+    [_groups addObject:@[ makeLabel(L(@"칸", @"Steps")), _stepsPopup ]];
+    [_groups addObject:@[ makeLabel(L(@"채널", @"Ch")), _channelPopup ]];
+    [_groups addObject:@[ makeLabel(L(@"세기", @"Vel")), _velSlider ]];
+    [_groups addObject:@[ makeLabel(L(@"길이", @"Gate")), _gateSlider ]];
+    [_groups addObject:@[ _stepInput ]];
+    [_groups addObject:@[ _clearButton ]];
+    for (NSArray *g in _groups)
+        for (NSView *v in g)
+            [_panel addSubview:v];
+
+    _seqView = [[VSSequencerView alloc] initWithFrame:NSZeroRect];
+    _seqView.delegate = self;
+    _seqView.pattern = &_pattern;
+    _seqView.lowNote = (int)[d integerForKey:kDefGridLow];
+    [_panel addSubview:_seqView];
+
+    _kbView = [[VSKeyboardView alloc] initWithFrame:NSZeroRect];
+    _kbView.sink = self;
+    _kbView.lowNote = (int)[d integerForKey:kDefKbLow];
+    _kbView.velocity = _pattern.velocity;
+    [_panel addSubview:_kbView];
+
+    _status = makeLabel(@"");
+    _status.font = [NSFont systemFontOfSize:10];
+    _status.textColor = [NSColor colorWithWhite:0.6 alpha:1];
+    _status.lineBreakMode = NSLineBreakByTruncatingTail;
+    [_panel addSubview:_status];
+    [self updateStatus];
+}
+
+// 툴바는 폭에 맞춰 줄바꿈한다. 패널 높이를 돌려준다.
+- (CGFloat)layoutPanel:(CGFloat)W
+{
+    CGFloat x = 8, y = 6, rowH = 24;
+    for (NSArray<NSView *> *g in _groups) {
+        CGFloat gw = 0;
+        for (NSView *v in g)
+            gw += v.frame.size.width + 3;
+        if (x + gw > W - 8 && x > 8) {
+            x = 8;
+            y += rowH;
+        }
+        for (NSView *v in g) {
+            NSRect fr = v.frame;
+            fr.origin = NSMakePoint(x, y + (rowH - fr.size.height) / 2);
+            v.frame = fr;
+            x += fr.size.width + 3;
+        }
+        x += 10;
+    }
+    y += rowH + 4;
+    const CGFloat gridH = _seqView.rows * 7;
+    _seqView.frame = NSMakeRect(8, y, W - 16, gridH);
+    y += gridH + 6;
+    _kbView.frame = NSMakeRect(8, y, W - 16, 70);
+    y += 70 + 4;
+    _status.frame = NSMakeRect(8, y, W - 16, 14);
+    return y + 18;
+}
+
+- (void)relayout
+{
+    if (!_window)
+        return;
+    const CGFloat W = MAX(_editorW, 600);
+    CGFloat ph = 0;
+    if (_panelVisible)
+        ph = [self layoutPanel:W];
+    _panel.hidden = !_panelVisible;
+    const NSRect old = _window.frame;
+    NSRect nf = [_window frameRectForContentRect:NSMakeRect(0, 0, W, _editorH + ph)];
+    nf.origin.x = old.origin.x;
+    nf.origin.y = NSMaxY(old) - nf.size.height; // 위쪽 가장자리를 고정
+    [_window setFrame:nf display:NO];
+    // 창 크기를 바꾼 뒤에 자리를 잡는다: 내용 뷰가 뒤집혀 있지 않아 아래가 0이고, 에디터는 맨 위, 패널은 그 아래
+    _editorHost.frame = NSMakeRect(floor((W - _editorW) / 2), ph, _editorW, _editorH);
+    _panel.frame = NSMakeRect(0, 0, W, ph);
+    [_window.contentView setNeedsDisplay:YES];
+    [_window display];
+}
+
+
+- (void)tick
+{
+    const int s = _engine.playStep();
+    _seqView.playStep = s;
+    _playButton.title = _engine.playing() ? L(@"■ 정지", @"■ Stop") : L(@"▶ 재생", @"▶ Play");
+    // 출력 레벨: 30 Hz로 최댓값을 받아 천천히 떨어뜨린다
+    _level = std::max(_level * 0.85f, _engine.takeOutputPeak());
+    if (++_ticks % 6 == 0)
+        [self updateStatus];
+}
+
+- (void)updateStatus
+{
+    if (!_status)
+        return;
+    std::string dev = vs::AudioOutput::deviceName(_audio.device());
+    NSMutableArray *ins = [NSMutableArray array];
+    for (auto &n : _midi.connected())
+        [ins addObject:@(n.c_str())];
+    NSString *lvl = _level > 0.00001f ? [NSString stringWithFormat:@"%.0f dB", 20 * std::log10(_level)] : L(@"무음", @"silent");
+    _status.stringValue = [NSString
+        stringWithFormat:L(@"출력: %@ · %.1f kHz · 레벨 %@   MIDI 입력: %@   건반: 클릭 후 A~K로 연주, Z/X 옥타브, Space 재생",
+                           @"Output: %@ · %.1f kHz · level %@   MIDI in: %@   Keys: click, then A–K to play, Z/X octave, Space play"),
+                         dev.empty() ? L(@"없음", @"none") : @(dev.c_str()), _audio.sampleRate() / 1000.0, lvl,
+                         ins.count ? [ins componentsJoinedByString:@", "] : L(@"없음", @"none")];
+    if (const char *f = getenv("VS_LEVEL_LOG"))
+        if (FILE *o = fopen(f, "a")) {
+            fprintf(o, "%ld %s\n", (long)time(nullptr), lvl.UTF8String);
+            fclose(o);
+        }
+}
+
+// MARK: - 키보드 / 시퀀서
+
+- (void)noteOn:(int)note velocity:(int)velocity
+{
+    _engine.sendMidi((uint8_t)(0x90 | _pattern.channel), (uint8_t)note, (uint8_t)velocity);
+    if (_cursorStep >= 0) { // 스텝 입력: 지금 칸에 찍는다 (동시에 누르면 화음)
+        _pattern.on[(size_t)_cursorStep][(size_t)note] = true;
+        _stepHeld++;
+        [self sequencerPatternChanged];
+        _seqView.needsDisplay = YES;
+    }
+}
+
+- (void)noteOff:(int)note
+{
+    _engine.sendMidi((uint8_t)(0x80 | _pattern.channel), (uint8_t)note, 0);
+    if (_cursorStep >= 0 && _stepHeld > 0 && --_stepHeld == 0) {
+        _cursorStep = (_cursorStep + 1) % _pattern.steps;
+        _seqView.cursorStep = _cursorStep;
+    }
+}
+
+- (void)keyboardVelocityChanged:(int)velocity
+{
+    _pattern.velocity = (uint8_t)velocity;
+    _velSlider.intValue = velocity;
+    [self sequencerPatternChanged];
+}
+
+- (void)togglePlay
+{
+    _engine.setPlaying(!_engine.playing());
+    [self tick];
+}
+
+- (void)sequencerPatternChanged
+{
+    _engine.setPattern(_pattern);
+    [self savePattern];
+}
+
+- (void)sequencerPreviewNote:(int)note
+{
+    if (_engine.playing())
+        return;
+    const uint8_t ch = (uint8_t)_pattern.channel;
+    _engine.sendMidi((uint8_t)(0x90 | ch), (uint8_t)note, _pattern.velocity);
+    vs::Engine *e = &_engine;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      e->sendMidi((uint8_t)(0x80 | ch), (uint8_t)note, 0);
+    });
+}
+
+- (void)showTempo:(double)bpm
+{
+    _bpmField.stringValue = [NSString stringWithFormat:@"%.0f", bpm];
+    _bpmStepper.doubleValue = bpm;
+}
+
+- (void)bpmEdited:(NSTextField *)f
+{
+    const double v = MAX(20, MIN(f.doubleValue, 300));
+    _engine.setTempo(v);
+    [self showTempo:v];
+    [NSUserDefaults.standardUserDefaults setDouble:v forKey:kDefTempo];
+}
+
+- (void)bpmStepped:(NSStepper *)s
+{
+    _engine.setTempo(s.doubleValue);
+    [self showTempo:s.doubleValue];
+    [NSUserDefaults.standardUserDefaults setDouble:s.doubleValue forKey:kDefTempo];
+}
+
+- (void)stepsChanged:(NSPopUpButton *)p
+{
+    _pattern.steps = MAX(1, MIN(p.titleOfSelectedItem.intValue, vs::SeqPattern::kMaxSteps));
+    if (_cursorStep >= _pattern.steps)
+        _cursorStep = 0, _seqView.cursorStep = 0;
+    [self sequencerPatternChanged];
+    _seqView.needsDisplay = YES;
+}
+
+- (void)channelChanged:(NSPopUpButton *)p
+{
+    [_kbView allUp];
+    _pattern.channel = (int)p.indexOfSelectedItem;
+    [self sequencerPatternChanged];
+}
+
+- (void)velChanged:(NSSlider *)s
+{
+    _pattern.velocity = (uint8_t)s.intValue;
+    _kbView.velocity = s.intValue;
+    [self sequencerPatternChanged];
+}
+
+- (void)gateChanged:(NSSlider *)s
+{
+    _pattern.gate = s.floatValue;
+    [self sequencerPatternChanged];
+}
+
+- (void)stepInputChanged:(NSButton *)b
+{
+    _cursorStep = b.state == NSControlStateValueOn ? 0 : -1;
+    _stepHeld = 0;
+    _seqView.cursorStep = _cursorStep;
+    if (_cursorStep >= 0)
+        [_window makeFirstResponder:_kbView];
+}
+
+- (void)clearPattern:(id)sender
+{
+    for (auto &s : _pattern.on)
+        s.reset();
+    if (_cursorStep >= 0)
+        _cursorStep = 0, _seqView.cursorStep = 0;
+    [self sequencerPatternChanged];
+    _seqView.needsDisplay = YES;
+}
+
+// 패턴 저장 형식: [1, steps, channel, velocity, gate*100] + 64칸 × 16바이트(128비트)
+- (void)savePattern
+{
+    NSMutableData *m = [NSMutableData data];
+    const uint8_t head[5] = {1, (uint8_t)_pattern.steps, (uint8_t)_pattern.channel, _pattern.velocity,
+                             (uint8_t)lround(_pattern.gate * 100)};
+    [m appendBytes:head length:5];
+    for (int s = 0; s < vs::SeqPattern::kMaxSteps; s++) {
+        uint8_t b[16] = {};
+        for (int n = 0; n < 128; n++)
+            if (_pattern.on[(size_t)s][(size_t)n])
+                b[n / 8] |= (uint8_t)(1 << (n % 8));
+        [m appendBytes:b length:16];
+    }
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setObject:m forKey:kDefPattern];
+    if (_kbView && _seqView) { // 창을 만들기 전(설정 취소 등)에는 음역을 덮어쓰지 않는다
+        [d setInteger:_kbView.lowNote forKey:kDefKbLow];
+        [d setInteger:_seqView.lowNote forKey:kDefGridLow];
+    }
+}
+
+- (void)loadPattern
+{
+    NSData *m = [NSUserDefaults.standardUserDefaults dataForKey:kDefPattern];
+    if (m.length != 5 + 16 * vs::SeqPattern::kMaxSteps || ((const uint8_t *)m.bytes)[0] != 1)
+        return;
+    const uint8_t *p = (const uint8_t *)m.bytes;
+    _pattern.steps = MAX(1, MIN((int)p[1], vs::SeqPattern::kMaxSteps));
+    _pattern.channel = p[2] & 15;
+    _pattern.velocity = MAX(1, MIN((int)p[3], 127));
+    _pattern.gate = MAX(5, MIN((int)p[4], 98)) / 100.f;
+    for (int s = 0; s < vs::SeqPattern::kMaxSteps; s++)
+        for (int n = 0; n < 128; n++)
+            _pattern.on[(size_t)s][(size_t)n] = (p[5 + s * 16 + n / 8] >> (n % 8)) & 1;
+}
+
+// MARK: - 메뉴
+
+- (void)buildMenu
+{
+    NSMenu *bar = [NSMenu new];
+    NSMenuItem *appItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+    NSMenu *app = [NSMenu new];
+    [app addItemWithTitle:L(@"Virus Standalone 정보", @"About Virus Standalone") action:@selector(about:) keyEquivalent:@""];
+    [app addItem:NSMenuItem.separatorItem];
+    [app addItemWithTitle:L(@"Virus Standalone 가리기", @"Hide Virus Standalone") action:@selector(hide:) keyEquivalent:@"h"];
+    [app addItemWithTitle:L(@"Virus Standalone 종료", @"Quit Virus Standalone") action:@selector(terminate:) keyEquivalent:@"q"];
+    appItem.submenu = app;
+
+    NSMenuItem *editItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+    NSMenu *edit = [[NSMenu alloc] initWithTitle:L(@"편집", @"Edit")];
+    [edit addItemWithTitle:L(@"실행 취소", @"Undo") action:@selector(undo:) keyEquivalent:@"z"];
+    [edit addItemWithTitle:L(@"오려두기", @"Cut") action:@selector(cut:) keyEquivalent:@"x"];
+    [edit addItemWithTitle:L(@"복사하기", @"Copy") action:@selector(copy:) keyEquivalent:@"c"];
+    [edit addItemWithTitle:L(@"붙여넣기", @"Paste") action:@selector(paste:) keyEquivalent:@"v"];
+    [edit addItemWithTitle:L(@"전체 선택", @"Select All") action:@selector(selectAll:) keyEquivalent:@"a"];
+    editItem.submenu = edit;
+
+    NSMenuItem *virusItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+    NSMenu *virus = [[NSMenu alloc] initWithTitle:@"Virus"];
+    NSMenuItem *out = [virus addItemWithTitle:L(@"출력 장치", @"Output Device") action:nil keyEquivalent:@""];
+    NSMenu *outs = [[NSMenu alloc] initWithTitle:L(@"출력 장치", @"Output Device")];
+    outs.delegate = self; // 열 때마다 장치 목록을 다시 채운다
+    out.submenu = outs;
+    [virus addItem:NSMenuItem.separatorItem];
+    [virus addItemWithTitle:L(@"화면: Virus TI Snow (4파트)", @"Editor: Virus TI Snow (4 parts)") action:@selector(useSnow:) keyEquivalent:@""];
+    [virus addItemWithTitle:L(@"화면: Virus TI (16파트)", @"Editor: Virus TI (16 parts)") action:@selector(useTI:) keyEquivalent:@""];
+    [virus addItem:NSMenuItem.separatorItem];
+    [virus addItemWithTitle:L(@"MIDI 입력 다시 찾기", @"Rescan MIDI Inputs") action:@selector(rescanMidi:) keyEquivalent:@""];
+    [virus addItemWithTitle:L(@"Access 설치 파일 다시 불러오기…", @"Re-import Access Installer…") action:@selector(reimportAccess:) keyEquivalent:@""];
+    [virus addItem:NSMenuItem.separatorItem];
+    NSMenuItem *langItem = [virus addItemWithTitle:L(@"언어", @"Language") action:nil keyEquivalent:@""];
+    NSMenu *langs = [[NSMenu alloc] initWithTitle:L(@"언어", @"Language")];
+    // 언어 이름은 관례대로 각 언어로 적는다
+    NSArray *choices = @[ @[ @"auto", L(@"자동 (macOS 설정)", @"Automatic (macOS setting)") ], @[ @"ko", @"한국어" ],
+                          @[ @"en", @"English" ] ];
+    for (NSArray *c in choices) {
+        NSMenuItem *it = [langs addItemWithTitle:c[1] action:@selector(pickLanguage:) keyEquivalent:@""];
+        it.representedObject = c[0];
+        it.state = [VSLanguageSetting() isEqualToString:c[0]] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    langItem.submenu = langs;
+    virusItem.submenu = virus;
+
+    NSMenuItem *viewItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+    NSMenu *view = [[NSMenu alloc] initWithTitle:L(@"보기", @"View")];
+    [view addItemWithTitle:L(@"키보드·시퀀서 보이기", @"Show Keyboard & Sequencer") action:@selector(togglePanel:) keyEquivalent:@"k"];
+    [view addItemWithTitle:L(@"시퀀서 재생/정지", @"Play/Stop Sequencer") action:@selector(togglePlayMenu:) keyEquivalent:@"r"];
+    viewItem.submenu = view;
+
+    NSMenuItem *winItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+    NSMenu *win = [[NSMenu alloc] initWithTitle:L(@"윈도우", @"Window")];
+    [win addItemWithTitle:L(@"최소화", @"Minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    winItem.submenu = win;
+    NSApp.windowsMenu = win;
+    NSApp.mainMenu = bar;
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu
+{
+    [menu removeAllItems];
+    NSString *cur = [NSUserDefaults.standardUserDefaults stringForKey:kDefOutput] ?: @"";
+    NSMenuItem *def = [menu addItemWithTitle:L(@"시스템 기본 출력", @"System Default Output") action:@selector(pickOutput:) keyEquivalent:@""];
+    def.representedObject = @"";
+    def.state = cur.length == 0 ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:NSMenuItem.separatorItem];
+    for (auto &d : vs::AudioOutput::outputDevices()) {
+        NSString *uid = @(d.uid.c_str());
+        NSMenuItem *it = [menu addItemWithTitle:@(d.name.c_str()) action:@selector(pickOutput:) keyEquivalent:@""];
+        it.representedObject = uid;
+        it.state = [uid isEqualToString:cur] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+    if (item.action == @selector(useSnow:))
+        item.state = _kind == vs::PluginKind::Snow ? NSControlStateValueOn : NSControlStateValueOff;
+    else if (item.action == @selector(useTI:))
+        item.state = _kind == vs::PluginKind::TI ? NSControlStateValueOn : NSControlStateValueOff;
+    else if (item.action == @selector(togglePanel:))
+        item.state = _panelVisible ? NSControlStateValueOn : NSControlStateValueOff;
+    return YES;
+}
+
+- (void)pickOutput:(NSMenuItem *)item
+{
+    [NSUserDefaults.standardUserDefaults setObject:item.representedObject forKey:kDefOutput];
+    [self openAudio];
+}
+
+- (void)switchKind:(vs::PluginKind)k
+{
+    if (k == _kind || !_engine.loaded())
+        return;
+    [self saveState];
+    [self tearDownWindow];
+    _audio.close();
+    _engine.unload();
+    _kind = k;
+    [NSUserDefaults.standardUserDefaults setObject:k == vs::PluginKind::Snow ? @"snow" : @"ti" forKey:kDefKind];
+    [self loadPlugin];
+}
+
+- (void)useSnow:(id)s { [self switchKind:vs::PluginKind::Snow]; }
+- (void)useTI:(id)s { [self switchKind:vs::PluginKind::TI]; }
+
+- (void)rescanMidi:(id)s
+{
+    _midi.rescan();
+    [self updateStatus];
+}
+
+- (void)reimportAccess:(id)s
+{
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    p.allowedContentTypes = @[ [UTType typeWithFilenameExtension:@"pkg"] ];
+    p.message = L(@"Virus TI Software Suite 설치 파일(.pkg)을 선택하세요 (다음 실행부터 적용)", @"Choose the Virus TI Software Suite installer (.pkg) (used from the next launch)");
+    if ([p runModal] != NSModalResponseOK || !p.URL)
+        return;
+    NSString *err = nil;
+    if (!VSInstallAccessFromPkg(p.URL, &err))
+        [self fail:L(@"설치 파일에서 Virus 파일을 꺼내지 못했습니다", @"Could not copy the Virus files from the installer") detail:err];
+}
+
+- (void)togglePanel:(id)s
+{
+    _panelVisible = !_panelVisible;
+    [NSUserDefaults.standardUserDefaults setBool:_panelVisible forKey:kDefPanel];
+    if (!_panelVisible)
+        [_kbView allUp];
+    [self relayout];
+}
+
+- (void)togglePlayMenu:(id)s { [self togglePlay]; }
+
+// 언어를 바꾸면 메뉴와 키보드·시퀀서 패널을 새 문구로 다시 만든다 (플러그인 화면은 그대로)
+- (void)pickLanguage:(NSMenuItem *)item
+{
+    VSSetLanguageSetting(item.representedObject);
+    [self buildMenu];
+    if (!_panel)
+        return;
+    [self savePattern]; // 건반·격자 음역을 새 패널로 넘긴다
+    const BOOL stepOn = _stepInput.state == NSControlStateValueOn;
+    NSView *content = _panel.superview;
+    [_kbView allUp];
+    [_panel removeFromSuperview];
+    _panel = nil, _seqView = nil, _kbView = nil, _status = nil;
+    [self buildPanel:content];
+    _stepInput.state = stepOn ? NSControlStateValueOn : NSControlStateValueOff;
+    _seqView.cursorStep = _cursorStep;
+    [self relayout];
+}
+
+- (void)about:(id)s
+{
+    NSString *credits = L(
+        @"Access Virus TI / TI2 / Snow를 DAW 없이 쓰는 독립 실행 앱입니다.\n\n"
+        @"장비 모델·편집 화면·USB broker: TI Revive (github.com/derpsn/ti-revive, MIT 라이선스)\n"
+        @"화면 이미지와 ROM은 사용자의 Access 설치 파일에서 실행할 때 읽으며, 앱에는 들어 있지 않습니다.\n\n"
+        @"Access, Virus는 Access Music Electronics GmbH의 상표입니다. 이 앱은 Access Music 또는 Kemper와 관계가 없습니다.",
+        @"A standalone app for the Access Virus TI / TI2 / Snow, no DAW needed.\n\n"
+        @"Device model, editor and USB broker: TI Revive (github.com/derpsn/ti-revive, MIT license)\n"
+        @"The skin and ROM are read from your own Access installer at runtime; the app does not contain them.\n\n"
+        @"Access and Virus are trademarks of Access Music Electronics GmbH. This app is not affiliated with Access "
+        @"Music or Kemper.");
+    [NSApp orderFrontStandardAboutPanelWithOptions:@{
+        NSAboutPanelOptionCredits : [[NSAttributedString alloc]
+            initWithString:credits
+                attributes:@{NSFontAttributeName : [NSFont systemFontOfSize:11],
+                             NSForegroundColorAttributeName : NSColor.labelColor}]
+    }];
+}
+
+// MARK: - 종료
+
+- (void)saveState
+{
+    if (!_engine.loaded())
+        return;
+    std::vector<uint8_t> st = _engine.state();
+    if (!st.empty())
+        [[NSData dataWithBytes:st.data() length:st.size()] writeToFile:[self statePath] atomically:YES];
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
+
+- (void)applicationWillTerminate:(NSNotification *)n
+{
+    if (_duplicate)
+        return;
+    [self savePattern];
+    _engine.setPlaying(false);
+    [self saveState];
+    [self tearDownWindow];
+    _midi.close();
+    _audio.close(); // 렌더 콜백이 멈춘 뒤에
+    _engine.stop(); // 플러그인을 끈다
+    _engine.unload();
+}
+
+@end
+
+int main(int argc, const char *argv[])
+{
+    @autoreleasepool {
+        NSApplication *app = [NSApplication sharedApplication];
+        app.activationPolicy = NSApplicationActivationPolicyRegular;
+        VSAppDelegate *delegate = [VSAppDelegate new];
+        app.delegate = delegate;
+        [app run];
+    }
+    return 0;
+}

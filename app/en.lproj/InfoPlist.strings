@@ -1,0 +1,2 @@
+/* shown when macOS asks for microphone access (follows the system language) */
+"NSMicrophoneUsageDescription" = "Needed to receive the Virus TI's USB audio (macOS shows it as an input device) and play it on your speakers.";

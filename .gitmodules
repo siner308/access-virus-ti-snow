@@ -1,0 +1,3 @@
+[submodule "external/ti-revive"]
+	path = external/ti-revive
+	url = https://github.com/derpsn/ti-revive.git
