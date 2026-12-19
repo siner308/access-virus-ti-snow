@@ -1,0 +1,436 @@
+diff --git a/native/CMakeLists.txt b/native/CMakeLists.txt
+index 09b8b4cd..d63cb013 100644
+--- a/native/CMakeLists.txt
++++ b/native/CMakeLists.txt
+@@ -75,7 +75,7 @@ FetchContent_Declare(pugixml GIT_REPOSITORY https://github.com/zeux/pugixml.git
+ FetchContent_MakeAvailable(pugixml)
+ 
+ # core library: Access files + device model (no Access material in this repo; loaded at runtime)
+-add_library(vticore STATIC src/access/accessfiles.cpp src/model/remotedevice.cpp src/model/state.cpp src/device/broker.cpp src/device/memsync.cpp src/device/audioin.cpp src/device/sidechain.cpp src/editor/editormodel.cpp src/editor/editorrender.cpp src/access/firmware.cpp src/access/library.cpp src/cc/controlcenter.cpp src/cc/diag.cpp src/cc/settings.cpp src/cc/updatecheck.cpp src/cc/decode.cpp src/cc/capture.cpp src/cc/ccskin.cpp src/model/panelfollow.cpp src/editor/helptext.cpp src/model/sysinfo.cpp src/model/remotetemplates.cpp src/editor/popupmenu.cpp src/model/utf8.cpp src/editor/modernlayout.cpp src/editor/editorsize.cpp src/editor/soundschool.cpp src/editor/soundschool_lessons.cpp)
++add_library(vticore STATIC src/access/accessfiles.cpp src/model/remotedevice.cpp src/model/state.cpp src/device/broker.cpp src/device/memsync.cpp src/device/audioin.cpp src/device/sidechain.cpp src/editor/editormodel.cpp src/editor/editorrender.cpp src/access/firmware.cpp src/access/library.cpp src/cc/controlcenter.cpp src/cc/diag.cpp src/cc/settings.cpp src/cc/updatecheck.cpp src/cc/decode.cpp src/cc/capture.cpp src/cc/ccskin.cpp src/model/panelfollow.cpp src/editor/helptext.cpp src/model/sysinfo.cpp src/model/remotetemplates.cpp src/editor/popupmenu.cpp src/model/utf8.cpp src/editor/modernlayout.cpp src/editor/widelayout.cpp src/editor/editorsize.cpp src/editor/soundschool.cpp src/editor/soundschool_lessons.cpp)
+ # TI Revive's broker headers (vtiproto.h, vtiaudioshm.h) from the repository's src/broker
+ target_include_directories(vticore PUBLIC src ${CMAKE_CURRENT_SOURCE_DIR}/../src/broker)
+ find_package(Threads REQUIRED)
+diff --git a/native/plugin/source/viruseditor.cpp b/native/plugin/source/viruseditor.cpp
+index 705cee8b..68c1e0cd 100644
+--- a/native/plugin/source/viruseditor.cpp
++++ b/native/plugin/source/viruseditor.cpp
+@@ -1323,6 +1323,8 @@ public:
+         if (school_ && !school_float_ && school_box().window.has((int)p.x, (int)p.y))
+             return; // the controls under Sound School's window are hidden: their names stay off the display
+         lcd_hover(p);
++        if (!help_ && plugin_->wide_layout())
++            guide_hover(p);
+         if (!help_)
+             return;
+         if (env_debug())
+@@ -1532,6 +1534,10 @@ public:
+         }
+         if (r.right > plugin_->layout().width - vti::kGripSize && r.bottom > plugin_->layout().height - vti::kGripSize)
+             draw_grip(ctx);
++        if (plugin_->wide_layout())
++            draw_wide_gaps(ctx, r);
++        if (!help_ && plugin_->wide_layout() && r.rectOverlap(guide_rect()))
++            draw_guide(ctx);
+         if (help_)
+             draw_help(ctx);
+         if (school_) { // the step's controls framed in the editor; the panel here only without a window of its own
+@@ -3493,6 +3499,71 @@ private:
+             invalid();
+         }
+     }
++    // virus-standalone, the big-screen layout: the guide shows the note of the control under the mouse in a fixed
++    // place (widelayout.h WIDE_GUIDE), without the help mode
++    Hit guide_hit_;
++    static CRect guide_rect()
++    {
++        const auto g = vti::WIDE_GUIDE;
++        return CRect(g.x, g.y, g.x + g.w, g.y + g.h);
++    }
++    void guide_hover(const CPoint &p)
++    {
++        Hit h = renderer_.help_hit_test((int)p.x, (int)p.y);
++        HelpText t;
++        if (!(h.element && help_for(help_key(*h.element), t)))
++            return; // the last note stays while the mouse crosses empty space
++        if (h.element != guide_hit_.element || h.part != guide_hit_.part) {
++            guide_hit_ = h;
++            invalidRect(guide_rect());
++        }
++    }
++    // the strips the big-screen layout leaves free beside the header and the bottom bar: the bars' dark grey
++    void draw_wide_gaps(CDrawContext *ctx, const CRect &r)
++    {
++        const double w = plugin_->layout().width;
++        for (const CRect &g : {CRect(907, 0, w, 45), CRect(907, 471, w, 512)})
++            if (r.rectOverlap(g)) {
++                ctx->setFillColor(CColor(38, 40, 44, 255));
++                ctx->drawRect(g, kDrawFilled);
++                ctx->setFillColor(CColor(70, 74, 80, 255));
++                ctx->drawRect(CRect(g.left, g.bottom - 1, g.right, g.bottom), kDrawFilled);
++            }
++    }
++    void draw_guide(CDrawContext *ctx)
++    {
++        const HelpLook look = help_look();
++        const CRect box = guide_rect();
++        ctx->setDrawMode(kAntiAliasing);
++        ctx->setFillColor(look.box);
++        ctx->drawRect(box, kDrawFilled);
++        ctx->setFillColor(look.hot);
++        ctx->drawRect(CRect(box.left, box.top, box.right, box.top + 2), kDrawFilled);
++        SharedPointer<CFontDesc> font = page_font(kNormalFontSmall, false);
++        SharedPointer<CFontDesc> bold = page_font(kNormalFontSmall, false);
++        bold->setStyle(kBoldFace);
++        const double pad = 9, lh = 15, w = box.getWidth() - 2 * pad;
++        HelpText t;
++        if (!(guide_hit_.element && help_for(help_key(*guide_hit_.element), t)) &&
++            !help_for("VirusControl/Guide Hint", t))
++            t = {help_ui("guide", "Guide"), help_ui("guide hint", "Point at a control: what it does shows here.")};
++        double y = box.top + pad + 2;
++        ctx->setFont(bold);
++        ctx->setFontColor(look.title);
++        for (auto &l : wrap(ctx, t.title, w)) {
++            ctx->drawString(l.c_str(), CRect(box.left + pad, y, box.right - pad, y + lh), kLeftText);
++            y += lh;
++        }
++        y += 6;
++        ctx->setFont(font);
++        ctx->setFontColor(look.text);
++        for (auto &l : wrap(ctx, t.text, w)) {
++            if (y + lh > box.bottom - pad)
++                break;
++            ctx->drawString(l.c_str(), CRect(box.left + pad, y, box.right - pad, y + lh), kLeftText);
++            y += lh;
++        }
++    }
+     // the note of a control: its parameter's, the filter and envelope displays their own (they share the parameter
+     // with the knob around them)
+     static std::string help_key(const Element &e)
+@@ -3527,7 +3598,11 @@ private:
+         for (char ch : text) {
+             if (ch == ' ')
+                 flush_word();
+-            else
++            else if (ch == '\n') { // a line break of its own (the explanations from a file)
++                flush_word();
++                lines.push_back(line);
++                line.clear();
++            } else
+                 word += ch;
+         }
+         flush_word();
+@@ -3580,7 +3655,8 @@ private:
+         SharedPointer<CFontDesc> bold = page_font(kNormalFontSmall, canvas_.modern);
+         bold->setStyle(kBoldFace);
+         ctx->setFont(font);
+-        const char *hint = "Help: point at a control, click to keep the note. Esc or ? to leave.";
++        const std::string hint_s = help_ui("help hint", "Help: point at a control, click to keep the note. Esc or ? to leave.");
++        const char *hint = hint_s.c_str();
+         double hw = ctx->getStringWidth(hint) + 12;
+         double hx = q.empty() ? view.right - hw - 4 : std::min<double>(view.right - hw - 4, q[0][0] + q[0][2] - hw);
+         double hy = q.empty() ? view.bottom - 40 : q[0][1] - 20;
+@@ -3599,7 +3675,8 @@ private:
+                     left = cr;
+             }
+             left += 8;
+-            const std::string one = "Help: point at a control,", two = "click to keep the note. Esc or ? to leave.";
++            const std::string one = help_ui("help hint 1", "Help: point at a control,"),
++                              two = help_ui("help hint 2", "click to keep the note. Esc or ? to leave.");
+             const double w2 = std::max(ctx->getStringWidth(one.c_str()), ctx->getStringWidth(two.c_str())) + 16;
+             if (hw <= right - left)
+                 hx = right - hw, hy = top + (q[0][3] - 18) / 2.0, lh = 18;
+@@ -3655,7 +3732,8 @@ private:
+         if (n.inactive) { // why it is greyed out now: the condition of the page that shows it, or the parameters
+                           // its own condition tests
+             std::string why = n.disabled ? inactive_reason(n.why) : depends_reason(n.depends);
+-            for (auto &l : wrap(ctx, why.empty() ? "Inactive with the current settings." : "Inactive now: " + why + ".",
++            for (auto &l : wrap(ctx, why.empty() ? help_ui("inactive", "Inactive with the current settings.")
++                                                 : help_ui_fill("inactive now", "Inactive now: %s.", why),
+                                 w - 2 * pad))
+                 lines.push_back(l);
+         }
+@@ -4781,6 +4859,7 @@ bool PLUGIN_API VirusEditor::open(void *parent, const PlatformType &platformType
+     // the skin as saved now: another instance's Options window may have changed it since this one loaded, and
+     // its window would keep the old look until the project is reopened (UI thread; the layout is built once)
+     plugin_->set_modern_skin(vti::cc::skin_modern());
++    plugin_->set_wide_layout(vti::cc::setting("layout-wide") == "on"); // virus-standalone: the big-screen layout
+     CRect size(0, 0, plugin_->layout().width, plugin_->layout().height);
+     frame = new CFrame(size, this);
+     // VSTGUI's own text field (Linux) marks selected text in the frame's focus colour, red by default: a light blue
+diff --git a/native/plugin/source/virusplugin.cpp b/native/plugin/source/virusplugin.cpp
+index 66aec8bd..cc77d80d 100644
+--- a/native/plugin/source/virusplugin.cpp
++++ b/native/plugin/source/virusplugin.cpp
+@@ -2131,6 +2131,15 @@ void VirusPlugin::set_modern_skin(bool on)
+     modern_skin_ = on;
+ }
+ 
++void VirusPlugin::set_wide_layout(bool on)
++{
++    if (on && wide_layout_.elements.empty()) {
++        wide_layout_ = layout_;
++        apply_wide(wide_layout_, wide_pages());
++    }
++    wide_ = on;
++}
++
+ bool VirusPlugin::has_history() const
+ {
+     std::error_code ec;
+diff --git a/native/plugin/source/virusplugin.h b/native/plugin/source/virusplugin.h
+index c7a4423a..dcf5b725 100644
+--- a/native/plugin/source/virusplugin.h
++++ b/native/plugin/source/virusplugin.h
+@@ -10,6 +10,7 @@
+ #include "device/audioin.h"
+ #include "editor/editormodel.h"
+ #include "editor/modernlayout.h"
++#include "editor/widelayout.h"
+ #include "editor/lcdhover.h"
+ #include "editor/infopage.h"
+ #include "editor/setuptips.h"
+@@ -480,7 +481,10 @@ public:
+ 
+     // editor support (viruseditor.cpp)
+     const AccessFiles &files() const { return *files_; }
+-    const EditorLayout &layout() const { return modern_skin_ ? modern_layout_ : layout_; }
++    const EditorLayout &layout() const { return modern_skin_ ? modern_layout_ : wide_ ? wide_layout_ : layout_; }
++    // the big-screen layout (widelayout.h, virus-standalone): several pages at once; the original skin only
++    void set_wide_layout(bool on);
++    bool wide_layout() const { return wide_ && !modern_skin_; }
+     bool modern_skin() const { return modern_skin_; } // the editor's look; the UI thread switches it (Settings page)
+     // the Settings page: the other skin for the next editor view (the caller rebuilds its view); not saved here
+     void set_modern_skin(bool on);
+@@ -824,6 +828,8 @@ private:
+     EditorLayout layout_;        // the original's, never changed after load (the worker reads its frame_parameter)
+     EditorLayout modern_layout_; // layout_ with the Modern skin's patches, built when first shown
+     bool modern_skin_ = false;   // load and the UI thread only
++    EditorLayout wide_layout_;   // layout_ with more pages at once, built when first shown
++    bool wide_ = false;          // the UI thread only
+     std::vector<float> osc_waves_;
+     bool osc_waves_read_ = false;
+     std::unique_ptr<Conditions> cond_;
+diff --git a/native/src/editor/helptext.cpp b/native/src/editor/helptext.cpp
+index e5373e14..d1224bb6 100644
+--- a/native/src/editor/helptext.cpp
++++ b/native/src/editor/helptext.cpp
+@@ -4,6 +4,8 @@
+ #include "editor/helptext.h"
+ #include <algorithm>
+ #include <cctype>
++#include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <unordered_map>
+ 
+@@ -509,10 +511,72 @@ const std::unordered_map<std::string, const Entry *> &index()
+     return m;
+ }
+ 
++// virus-standalone: explanations in another language from a file, VTI_HELP_TEXT=<path> with lines
++// "key<TAB>title<TAB>text" (a literal \n in the text is a line break); its entries win over ours, key by key
++const std::unordered_map<std::string, HelpText> &overlay()
++{
++    // read again when the variable names another file (the app's language changed while the plug-in stays loaded)
++    static std::string loaded = "\x01";
++    static std::unordered_map<std::string, HelpText> m;
++    const char *env = getenv("VTI_HELP_TEXT");
++    const std::string want = env ? env : "";
++    if (want == loaded)
++        return m;
++    loaded = want;
++    m = [&] {
++        std::unordered_map<std::string, HelpText> r;
++        const char *path = want.c_str();
++        FILE *f = path && *path ? fopen(path, "rb") : nullptr;
++        if (!f)
++            return r;
++        std::string all;
++        char buf[8192];
++        for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;)
++            all.append(buf, n);
++        fclose(f);
++        size_t pos = 0;
++        while (pos < all.size()) {
++            size_t end = all.find('\n', pos);
++            if (end == std::string::npos)
++                end = all.size();
++            std::string line = all.substr(pos, end - pos);
++            pos = end + 1;
++            if (!line.empty() && line.back() == '\r')
++                line.pop_back();
++            if (line.empty() || line[0] == '#')
++                continue;
++            const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
++            if (b == std::string::npos)
++                continue;
++            HelpText h{line.substr(a + 1, b - a - 1), line.substr(b + 1)};
++            for (size_t p; (p = h.text.find("\\n")) != std::string::npos;)
++                h.text.replace(p, 2, "\n");
++            r[line.substr(0, a)] = std::move(h);
++        }
++        return r;
++    }();
++    return m;
++}
++
+ } // namespace
+ 
+ bool help_for(const std::string &param, HelpText &out)
+ {
++    const auto &ov = overlay();
++    if (!ov.empty()) {
++        auto o = ov.find(param);
++        if (o == ov.end())
++            o = ov.find(strip_numbers(param));
++        if (o == ov.end() && param.rfind("Locks/", 0) == 0)
++            o = ov.find("Locks/*");
++        if (o != ov.end()) {
++            out = o->second;
++            if (out.title.empty()) // no title of its own: the parameter's name
++                out.title = param.substr(param.find('/') == std::string::npos ? 0 : param.find('/') + 1);
++            return true;
++        }
++        return false; // a file in another language is loaded: nothing in English beside it
++    }
+     const auto &idx = index();
+     auto it = idx.find(param);
+     if (it == idx.end())
+@@ -557,20 +621,34 @@ std::string inactive_reason(const std::string &condition)
+         for (size_t p; (p = r.find(from)) != std::string::npos;)
+             r.replace(p, from.size(), to);
+     };
+-    lower(" Is NOT ", " is not ");
+-    lower(" Is ", " is ");
++    lower(" Is NOT ", " " + help_ui("is not", "is not") + " ");
++    lower(" Is ", " " + help_ui("is", "is") + " ");
+     return r;
+ }
+ 
++std::string help_ui(const std::string &key, const std::string &fallback)
++{
++    const auto &ov = overlay();
++    auto it = ov.find("UI/" + key);
++    return it == ov.end() ? fallback : it->second.text;
++}
++
++std::string help_ui_fill(const std::string &key, const std::string &fallback, const std::string &value)
++{
++    std::string f = help_ui(key, fallback);
++    const size_t p = f.find("%s");
++    return p == std::string::npos ? f : f.replace(p, 2, value);
++}
++
+ std::string depends_reason(const std::vector<std::string> &params)
+ {
+     std::string r;
+     for (auto &p : params) {
+         std::string n = p;
+         std::replace(n.begin(), n.end(), '/', ' ');
+-        r += (r.empty() ? "depends on " : ", ") + n;
++        r += (r.empty() ? "" : ", ") + n;
+     }
+-    return r;
++    return r.empty() ? r : help_ui_fill("depends on", "depends on %s", r);
+ }
+ 
+ int help_count() { return (int)index().size(); }
+diff --git a/native/src/editor/helptext.h b/native/src/editor/helptext.h
+index a5335d5f..17ca7a2b 100644
+--- a/native/src/editor/helptext.h
++++ b/native/src/editor/helptext.h
+@@ -21,6 +21,11 @@ std::string inactive_reason(const std::string &condition);
+ // a control greyed by its parameter's own condition: "depends on Input Mode" from the parameters it tests
+ std::string depends_reason(const std::vector<std::string> &params);
+ 
++// a line of the help's own wording ("UI/<key>" in the VTI_HELP_TEXT file, virus-standalone), else `fallback`;
++// _fill puts `value` where the line has %s
++std::string help_ui(const std::string &key, const std::string &fallback);
++std::string help_ui_fill(const std::string &key, const std::string &fallback, const std::string &value);
++
+ // how many parameter keys have a text (tests)
+ int help_count();
+ 
+diff --git a/native/src/editor/widelayout.cpp b/native/src/editor/widelayout.cpp
+new file mode 100644
+index 00000000..f67404e7
+--- /dev/null
++++ b/native/src/editor/widelayout.cpp
+@@ -0,0 +1,39 @@
++// widelayout.cpp - see widelayout.h
++#include "editor/widelayout.h"
++#include <algorithm>
++
++namespace vti {
++
++int apply_wide(EditorLayout &layout, const std::vector<WidePage> &pages)
++{
++    std::vector<Element> copies;
++    for (const WidePage &p : pages)
++        for (const Element &e : layout.elements) {
++            // a page is a top-level container shown by the page tabs ("VirusControl/SelectedPage/2 OscPageSelected")
++            if (e.get("NormalBack") != p.back || e.get("Condition").find("PageSelected") == std::string::npos)
++                continue;
++            Element c = e;
++            c.attr.erase("Condition");
++            c.x = p.x, c.y = p.y;
++            layout.width = std::max(layout.width, c.x + c.w);
++            layout.height = std::max(layout.height, c.y + c.h);
++            copies.push_back(std::move(c));
++            break;
++        }
++    const int n = (int)copies.size();
++    for (auto &c : copies)
++        layout.elements.push_back(std::move(c));
++    return n;
++}
++
++const std::vector<WidePage> &wide_pages()
++{
++    static const std::vector<WidePage> p = {
++        {"BG_Page_Osc.png", 907, 45},   {"BG_Page_Filter.png", 1612, 45},
++        {"BG_Page_LFO.png", 192, 512},  {"BG_Page_Matrix.png", 907, 512},
++        {"BG_Page_FX.png", 1612, 512},
++    };
++    return p;
++}
++
++} // namespace vti
+diff --git a/native/src/editor/widelayout.h b/native/src/editor/widelayout.h
+new file mode 100644
+index 00000000..d3a512cf
+--- /dev/null
++++ b/native/src/editor/widelayout.h
+@@ -0,0 +1,31 @@
++// widelayout.h - the big-screen layout (virus-standalone): several pages of the original layout at once. The
++// original's 907 x 512 block stays where it is (tabs, part panel, the page the tabs choose, bottom bar); copies of
++// other pages, without their show condition, stand around it, so a sound can be shaped without switching pages.
++// The copies are the original's own page containers: every control works as on its page.
++#pragma once
++#include "editor/editormodel.h"
++#include <string>
++#include <vector>
++
++namespace vti {
++
++struct WidePage {
++    std::string back; // the page's background, which names its top-level container ("BG_Page_Osc.png")
++    int x, y;         // where its copy stands in the frame
++};
++
++// adds the copies and grows the layout to hold them; returns how many pages it found
++int apply_wide(EditorLayout &layout, const std::vector<WidePage> &pages);
++
++// the arrangement: the tabbed page top left as in the original, OSC and FILTER right of it, LFO, MATRIX and FX 1
++// below (columns 192, 907, 1612; rows 45 and 512): 2317 x 938
++const std::vector<WidePage> &wide_pages();
++
++// the guide: the explanation of the control under the mouse, always shown (help mode not needed), in the free
++// space under the part panel
++struct WideRect {
++    int x, y, w, h;
++};
++constexpr WideRect WIDE_GUIDE = {0, 512, 192, 426};
++
++} // namespace vti

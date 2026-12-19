@@ -11,6 +11,7 @@
 #include "audio_output.h"
 #include "host.h"
 #include "cc/diag.h"
+#include "cc/settings.h"
 #include "midi_input.h"
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,10 @@
 using namespace Steinberg;
 
 @class VSAppDelegate;
+
+
+// 큰 화면: 원본 레이아웃의 여러 페이지를 한 창에 (TI Revive widelayout). 설정 파일의 layout-wide=on
+static bool VSWideLayout() { return vti::cc::setting("layout-wide") == "on"; }
 
 @interface VSAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, VSNoteSink, VSSequencerDelegate>
 - (BOOL)editorWantsWidth:(int)w height:(int)h;
@@ -263,6 +268,17 @@ static NSString *supportDir(void)
     else
         unsetenv("VTI_ACCESS_DIR");
     _accessDirInUse = d;
+    [self applyHelpText];
+}
+
+// 컨트롤 설명의 언어: 한국어면 번들의 help-ko.tsv (TI Revive helptext가 읽는다), 영어면 TI Revive의 원래 글
+- (void)applyHelpText
+{
+    NSString *ko = [NSBundle.mainBundle pathForResource:@"help-ko" ofType:@"tsv" inDirectory:@"help"];
+    if (VSKorean() && ko)
+        setenv("VTI_HELP_TEXT", ko.UTF8String, 1);
+    else
+        unsetenv("VTI_HELP_TEXT");
 }
 
 - (void)startAll
@@ -795,6 +811,8 @@ static NSTextField *makeLabel(NSString *s)
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:L(@"스킨: Access 원본", @"Skin: Original Access") action:@selector(useOriginalSkin:) keyEquivalent:@""];
     [view addItemWithTitle:L(@"스킨: Modern", @"Skin: Modern") action:@selector(useModernSkin:) keyEquivalent:@""];
+    [view addItem:NSMenuItem.separatorItem];
+    [view addItemWithTitle:L(@"큰 화면: 여러 페이지 한꺼번에", @"Big Screen: Several Pages at Once") action:@selector(toggleWide:) keyEquivalent:@"b"];
     viewItem.submenu = view;
 
     NSMenuItem *winItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
@@ -833,6 +851,9 @@ static NSTextField *makeLabel(NSString *s)
         const bool modern = vti::cc::skin_modern(); // 플러그인 Options 페이지에서 바꾼 것도 따른다
         item.state = (item.action == @selector(useModernSkin:)) == modern ? NSControlStateValueOn : NSControlStateValueOff;
         return _view != nullptr;
+    } else if (item.action == @selector(toggleWide:)) {
+        item.state = VSWideLayout() ? NSControlStateValueOn : NSControlStateValueOff;
+        return _view != nullptr && !vti::cc::skin_modern(); // 원본 스킨에서만
     }
     return YES;
 }
@@ -912,6 +933,16 @@ static NSTextField *makeLabel(NSString *s)
     [self reopenEditor];
 }
 
+- (void)toggleWide:(id)s
+{
+    std::string err;
+    if (!vti::cc::set_settings({{"layout-wide", VSWideLayout() ? "" : "on"}}, err)) {
+        [self fail:L(@"화면 설정을 저장하지 못했습니다", @"Could not save the layout setting") detail:@(err.c_str())];
+        return;
+    }
+    [self reopenEditor];
+}
+
 - (void)reopenEditor
 {
     if (!_view || !_window)
@@ -939,6 +970,7 @@ static NSTextField *makeLabel(NSString *s)
 {
     VSSetLanguageSetting(item.representedObject);
     [self buildMenu];
+    [self applyHelpText]; // 설명은 다음에 가리킬 때부터 새 언어로
     // 원본 스킨의 글자도 언어를 따른다: Access 폴더가 바뀌면 플러그인을 새로 만든다 (창과 패널도 새로)
     if (_engine.loaded() && ![[self wantedAccessDir] isEqualToString:_accessDirInUse ?: @""]) {
         [self reloadPlugin:^{

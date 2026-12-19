@@ -1,0 +1,289 @@
+# 컨트롤 설명(한국어). TI Revive helptext가 VTI_HELP_TEXT로 읽는다: key<TAB>제목<TAB>설명 (\n은 줄바꿈)
+# UI/로 시작하는 줄은 도움말 모드와 안내판 자체의 문구다 (%s 자리에 값이 들어간다)
+UI/guide		안내판
+UI/guide hint		컨트롤에 마우스를 올리면 그 컨트롤이 무엇을 하는지 여기에 나옵니다. 도움말 모드(?)를 켜지 않아도 됩니다.
+UI/help hint		도움말: 컨트롤을 가리키면 설명이 나오고, 클릭하면 고정됩니다. Esc나 ?로 끝냅니다.
+UI/help hint 1		도움말: 컨트롤을 가리키면 설명,
+UI/help hint 2		클릭하면 고정. Esc나 ?로 끝냅니다.
+UI/inactive		지금 설정에서는 쓰이지 않습니다.
+UI/inactive now		지금은 쓰이지 않습니다: %s.
+UI/depends on		%s 설정에 따라 쓰입니다
+UI/is		=
+UI/is not		≠
+VirusControl/Help Menu	Help menu (도움말 메뉴)	TI Revive 메뉴를 엽니다. Explain the Controls: 지금 이 도움말 모드입니다. 컨트롤을 가리키면 설명이 나오고, 클릭하면 설명이 화면에 고정되며, ?를 다시 누르거나 Esc로 나갑니다. 이 동안에는 클릭해도 값이 바뀌지 않습니다. Sound School: 에디터 위 아무 데나 끌어 둘 수 있는 창에서 짧은 레슨을 진행합니다. 단계마다 컨트롤 하나를 설명하고 테두리로 표시하며, Set it for me를 누르면 설명한 값을 넣어 줍니다. 레슨은 시작한 파트에 머물고 다른 파트로 바꾸면 멈추며, 소리를 바꾼 레슨은 끝에서 원래 소리로 되돌릴 수 있게 합니다. Setup Tips for Your DAW. TI Revive Options: 스킨(original 또는 Modern)과 플러그인 옵션 창입니다(항목을 가리키면 설명이 나옵니다). Access 매뉴얼(Reference, Quickstart, Atomizer, 튜토리얼): 직접 가진 사본으로, TI Revive 설치 과정이 Access 설치 파일에서 찾았을 때만 표시됩니다. Download: Control Center의 선택형 업데이트 확인이 새 릴리스를 찾았을 때만 나타납니다("Include test builds" 옵션을 켜면 테스트 빌드도). 이때 What's New는 그 릴리스의 새 내용부터 보여 줍니다. MIDI Controller Chart: "Panel as MIDI controller" 옵션에서 각 Virus 파라미터가 어떤 CC와 채널로 나가는지 정리한 PDF입니다. 그 밖에 웹사이트, Report a Problem, Prepare a Bug Report(로그를 저장한 뒤 버전이 채워진 GitHub 양식을 엽니다. 저장된 파일을 거기에 첨부하면 됩니다), 상세 로그, Panic(모든 노트 끄기)이 있습니다.
+VirusControl/Filter Display	Filter display (필터 그래프)	필터가 소리를 어떻게 깎는지 보여 줍니다. 점의 좌우 위치가 Cutoff, 위아래 위치가 Resonance입니다. 점이나 선을 끌어 바꿀 수 있고, band stop 모드에서는 점이 Cutoff만 움직입니다.
+VirusControl/Envelope Display	Envelope display (엔벨로프 그래프)	엔벨로프의 모양을 시간 순서대로 보여 줍니다. 점이나 선을 끌어 시간과 레벨을 바꿉니다.
+VirusControl/SelectedPage	Pages (페이지)	에디터 페이지(Easy, Oscillators, Filters, LFOs, Matrix, Arpeggiator, Effects ...)를 바꿉니다. 도움말 모드에서도 페이지 탭은 동작하므로 모든 페이지의 설명을 읽을 수 있습니다.
+VirusControl/SelectedUtilityPage	Utility pages (유틸리티 페이지)	Patch Utility 영역의 페이지(브라우저, 환경설정, 리모트 템플릿)를 바꿉니다.
+VirusControl/Selected Section	Patch / utility section (패치 / 유틸리티 영역)	메인 영역을 패치 편집과 Patch Utility 영역(브라우저, 환경설정) 사이에서 전환합니다.
+Multi Parameters/Panel Part	Part strip (파트 줄)	에디터가 보여 주고 편집할 파트(1~16)를 고릅니다. 파트마다 자기 MIDI 채널로 연주됩니다. 패치 이름을 다른 파트 줄로 끌어 놓으면 그 파트로 복사됩니다.
+Multi Part Bits/Part Enable	Part on/off (파트 켜기/끄기)	이 파트를 켜거나 끕니다. 꺼진 파트는 자기 채널로 노트가 들어와도 소리를 내지 않습니다.
+Internal MIDI Standard Parameters/Volume	Part volume and activity (파트 볼륨과 활동 표시)	파트의 채널 볼륨(MIDI CC 7)입니다. 파트가 노트를 받는 동안 활동 막대가 켜집니다. TI에서는 핸들 뒤에, Snow에서는 파트 줄 안의 얇은 막대로 따로 표시됩니다.
+Single Patch Name/Name	Patch name (패치 이름)	파트에 지금 불러온 패치의 이름입니다. 더블클릭하면 이름을 바꾸고, 다른 파트 줄로 끌어 놓으면 패치 전체가 그쪽으로 복사됩니다.
+Browser/Selected Bank	Patch browser (패치 브라우저)	Virus의 뱅크(RAM, ROM)와 내 패치 라이브러리입니다. 패치를 클릭하면 선택, 더블클릭하면 현재 파트로 불러오며, 파트 줄로 끌어 놓을 수도 있습니다. "(not checked)"가 붙은 RAM 뱅크는 연결 뒤 Virus와 비교하지 못했거나 그 뒤 Control Center가 바꾼 뱅크입니다. 그 뱅크의 패치를 덮어쓰기 전에 RAM 백업용으로 Virus에서 먼저 읽어 옵니다. 라이브러리 저장 위치와 Personal Libraries에 더 표시할 폴더는 Control Center의 LIBRARIES 페이지에서 정합니다.
+Repository Actions/Search	Search (검색)	입력하면 패치 이름으로 브라우저를 거릅니다. 일치하는 패치만 밝게 남습니다.
+Repository Actions/Category Filter	Category filter (카테고리 필터)	브라우저에 한 카테고리(Lead, Pad, Bass ...)의 패치만 보여 줍니다.
+Repository Actions/Current Patch	Patch menu (패치 메뉴)	현재 패치에 대한 동작입니다. 다음/이전 패치 불러오기, 초기화 등이 있습니다.
+Repository Actions/Current Patch Save Action	Save patch (패치 저장)	현재 패치를 컴퓨터의 내 패치 라이브러리에 저장합니다. Virus에는 쓰지 않습니다.
+Repository Actions/Load Template File	Load Template File (템플릿 파일 불러오기)	리모트 템플릿 파일(MIDI 컨트롤러용 노브 배정)을 불러옵니다.
+Repository Actions/Save Template File	Save Template File (템플릿 파일 저장)	리모트 템플릿을 파일로 저장합니다.
+Categories/Category	Category (카테고리)	이 패치의 두 카테고리 중 하나입니다(Lead, Pad, Bass, Arp ...). 브라우저의 카테고리 필터가 이 값을 씁니다.
+Global USB/Virus Control USB IO Configuration	Input and output configuration (입출력 구성)	Virus의 USB 오디오를 어떻게 쓸지 정하며, 컴퓨터마다 따로 저장됩니다. 2 Outs: 플러그인의 Out 1, 2를 씁니다. 3 Outs: USB 3으로 보낸 파트가 Out 3으로 나옵니다. 3 Outs / 1 Input: 여기에 더해 플러그인의 Sidechain 입력을 Virus로 보내며, 파트의 Input 설정(FX 페이지)으로 처리할 수 있습니다.
+VirusControl Links/Filter Link	Filter link (필터 연동)	두 필터의 Cutoff 노브를 연동해 노브 하나로 둘 다 움직입니다.
+VirusControl Links/LFO1 Mod Link	LFO 1 link (LFO 1 연동)	LFO 1의 오실레이터 적용량을 연동해 Osc 1과 Osc 2 노브가 함께 움직입니다.
+VirusControl Links/LFO2 Mod Link	LFO 2 link (LFO 2 연동)	LFO 2의 Cutoff 적용량을 연동해 Cutoff 1과 Cutoff 2 노브가 함께 움직입니다.
+VirusControl Links/Vocoder Link	Vocoder link (보코더 연동)	보코더의 carrier와 modulator의 Spread, Q를 연동해 노브 하나로 둘 다 움직입니다.
+Locks/*	Section lock (섹션 잠금)	섹션 머리(제목)를 더블클릭하면 이 파트의 해당 섹션이 잠깁니다. 빨갛게 바뀌거나, Modern 스킨에서는 강조 테두리가 생깁니다. 다시 더블클릭하면 풀립니다. 잠긴 섹션은 브라우저나 Virus에서 다른 패치를 불러와도 설정을 유지합니다. 오른쪽 클릭하면 전체 섹션, 전체 파트, 페이지별 프리셋 메뉴가 더 있습니다. 원본처럼 잠금은 프로젝트에 저장되지 않습니다.
+LockView/Part Lock Indicator	Lock indicator (잠금 표시)	이 파트에 잠긴 섹션이 있습니다.
+VirusControl/Live Mode	Live mode (라이브 모드)	라이브 연주용입니다. 모든 노트를 플러그인의 선행 처리 없이 바로 Virus로 보냅니다. 시퀀스된 노트도 마찬가지라 더는 샘플 단위로 정확하지 않습니다. 플러그인은 DAW에 더 작은 지연을 보고합니다. 트랜스포트가 멈춰 있을 때만 해당합니다. Ableton Live에서 직접 연주해 녹음할 때 켜 두는 것이 좋습니다. 끄면 Live가 테이크를 들은 것보다 약 50 ms 늦게 놓습니다. Keyboard나 Polar를 자체 건반으로 칠 때는 Virus의 Local On과 DAW 트랙 모니터 끔 조합이 가장 타이트합니다. 건반이 소리를 직접 내고 DAW는 그대로 녹음합니다. Local On에 모니터까지 켜면 모든 노트가 두 번 들립니다.
+VirusControl/Direct Monitoring	Direct monitoring (다이렉트 모니터링)	이 파트를 Virus의 아날로그 출력 Out1 L+R로 보내 거기서 들리게 합니다. 끄면 파트의 원래 출력으로 돌아갑니다. 한 번에 한 파트만 됩니다. 파트의 출력을 다른 것으로 고르면 해제됩니다. 원본처럼 프로젝트에 저장되지 않습니다.
+VirusControl/Access Website	Access Website (Access 웹사이트)	제조사 웹사이트 링크입니다(TI Revive에서는 쓰지 않습니다).
+VirusControl/Display Parameter	Display (디스플레이)	마지막으로 만진 파라미터와 값, 파트를 보여 줍니다. 여기서나 Virus에서 노브를 돌리면 바뀝니다. Virus가 응답하지 않는다고 나오면 Virus를 껐다 켭니다. 그 전까지 브라우저의 RAM 뱅크가 Virus와 다를 수 있습니다. RAM 뱅크가 오래되었을 수 있다고 나오면 시작할 때 일부 패치를 Virus에서 읽지 못한 것이며, 다음에 연결될 때 다시 읽습니다. Mac에서 macOS가 Virus 오디오를 거부했다고 나오면 USB 허브를 거치지 말고 Virus를 직접 연결합니다.
+VirusControl/Display Value	Display (디스플레이)	마지막으로 만진 파라미터와 값, 파트를 보여 줍니다. 여기서나 Virus에서 노브를 돌리면 바뀝니다. Virus가 응답하지 않는다고 나오면 Virus를 껐다 켭니다. 그 전까지 브라우저의 RAM 뱅크가 Virus와 다를 수 있습니다. RAM 뱅크가 오래되었을 수 있다고 나오면 시작할 때 일부 패치를 Virus에서 읽지 못한 것이며, 다음에 연결될 때 다시 읽습니다. Mac에서 macOS가 Virus 오디오를 거부했다고 나오면 USB 허브를 거치지 말고 Virus를 직접 연결합니다.
+VirusControl/Display Part	Display (디스플레이)	마지막으로 만진 파라미터와 값, 파트를 보여 줍니다. 여기서나 Virus에서 노브를 돌리면 바뀝니다. Virus가 응답하지 않는다고 나오면 Virus를 껐다 켭니다. 그 전까지 브라우저의 RAM 뱅크가 Virus와 다를 수 있습니다. RAM 뱅크가 오래되었을 수 있다고 나오면 시작할 때 일부 패치를 Virus에서 읽지 못한 것이며, 다음에 연결될 때 다시 읽습니다. Mac에서 macOS가 Virus 오디오를 거부했다고 나오면 USB 허브를 거치지 말고 Virus를 직접 연결합니다.
+VirusControl/Display Original Value	Display (디스플레이)	마지막으로 만진 파라미터와 값, 파트를 보여 줍니다. 여기서나 Virus에서 노브를 돌리면 바뀝니다. Virus가 응답하지 않는다고 나오면 Virus를 껐다 켭니다. 그 전까지 브라우저의 RAM 뱅크가 Virus와 다를 수 있습니다. RAM 뱅크가 오래되었을 수 있다고 나오면 시작할 때 일부 패치를 Virus에서 읽지 못한 것이며, 다음에 연결될 때 다시 읽습니다. Mac에서 macOS가 Virus 오디오를 거부했다고 나오면 USB 허브를 거치지 말고 Virus를 직접 연결합니다.
+Envelope/Select	Envelope select (엔벨로프 선택)	패널에 보이고 편집할 엔벨로프를 고릅니다. 필터 엔벨로프, 엔벨로프 3, 엔벨로프 4 중 하나입니다.
+Oscillator/Mode	Oscillator type (오실레이터 종류)	오실레이터가 소리를 만드는 방식을 고릅니다. Classic은 아날로그식 파형, HyperSaw는 톱니파를 최대 9개 겹친 두꺼운 소리, Wavetable은 여러 파형을 훑는 디지털 소리입니다. Wave PWM과 Grain, Formant 테이블 타입은 웨이브테이블을 다시 빚어 냅니다. Simple 버전은 Complex보다 DSP를 덜 씁니다.
+Oscillator/Shape	Shape (파형 모양)	기본 파형을 섞어 음색을 정합니다. 가운데는 순수한 톱니파, 오른쪽으로 갈수록 펄스파, 왼쪽으로 갈수록 Wave에서 고른 spectral wave가 됩니다. 돌리거나 LFO·엔벨로프로 움직이면 음색이 크게 바뀝니다. 팁: 왼쪽 끝에 두고 Wave를 sine으로 고르면 부드러운 사인파가 됩니다.
+Oscillator/WaveSelect	Wave (파형 선택)	Shape가 가운데보다 왼쪽일 때 쓸 spectral wave를 64개 중에서 고릅니다(sine, triangle, wave 3~64). Shape가 가운데나 오른쪽이면 이 값을 바꿔도 소리에 반영되지 않습니다.
+Oscillator/Pulsewidth	Pulse width (펄스 폭)	Shape가 가운데보다 오른쪽일 때 펄스파의 폭입니다. 50 %는 속이 빈 듯한 사각파이고, 올릴수록 소리가 가늘고 얇아집니다. LFO로 움직이면 PWM 특유의 일렁이는 소리가 납니다.
+Oscillator/Semitone	Semitone (반음 단위 음정)	오실레이터 음정을 반음 단위로 바꿉니다(위아래로 4옥타브). 12는 한 옥타브 위, -12는 한 옥타브 아래입니다. -24로 내리면 웨이브테이블의 세부를 자세히 들을 수 있습니다.
+Oscillator/Keyfollow	Key follow (건반 추종)	음정이 건반을 얼마나 따라가는지 정합니다. Normal은 건반 하나에 반음씩 올라가는 보통 상태입니다. 다른 값은 음정 간격을 늘리거나 고정해서 드론이나 효과음에 씁니다. 평범하게 칠 때 음이 이상하면 이 값이 Normal인지 확인합니다.
+Oscillator/Balance	Osc balance (오실레이터 밸런스)	오실레이터 1(왼쪽)과 오실레이터 2(오른쪽, FM 포함)를 섞는 비율입니다. 가운데면 둘이 같은 비율로 섞입니다.
+Oscillator/Sync	Sync (위상 동기화)	Classic: 오실레이터 1의 주기마다 오실레이터 2를 처음부터 다시 시작시킵니다. 이 상태에서 오실레이터 2의 음정을 돌리면 전형적인 싱크 리드의 찢어지는 소리가 납니다. HyperSaw: 자체 싱크를 켜며, 음색은 Sync Frequency로 조절합니다.
+Oscillator/Detune	Detune (음정 어긋남)	이 오실레이터를 다른 오실레이터와 살짝 어긋나게 튜닝합니다. 올리면 소리가 넓어지고 울렁이는 맥놀이가 생깁니다. 너무 올리면 음이 틀어진 듯 들립니다.
+Oscillator/FM Mode	FM mode (FM 방식)	오실레이터 2의 주파수를 무엇으로 흔들지 고릅니다. 오실레이터 1(triangle 또는 그 파형), noise, Virus의 오디오 입력 중 하나입니다. 얼마나 흔들지는 FM Amount로 정합니다.
+Oscillator/FM Amount	FM amount (FM 적용량)	FM Mode에서 고른 주파수 변조의 세기입니다. 조금 올리면 소리에 날이 서고, 많이 올리면 금속성 소리가 됩니다. 0이면 FM Mode를 바꿔도 변화가 없습니다.
+Oscillator/FilterEnv > Pitch	Filter env > pitch (필터 엔벨로프 → 음정)	필터 엔벨로프로 오실레이터 2의 음정을 휘게 합니다. Sync를 켜고 쓰면 고전적인 싱크 스윕이 됩니다.
+Oscillator/FilterEnv > FM	Filter env > FM (필터 엔벨로프 → FM)	필터 엔벨로프로 FM Amount를 움직입니다. 처음엔 밝다가 가라앉는 FM 소리를 만들 때 씁니다.
+Oscillator HyperSaw/Density	Density (겹치는 톱니파 수)	HyperSaw가 톱니파를 몇 개 겹칠지 정합니다(1~9). 값 사이는 부드럽게 크로스페이드됩니다. 올릴수록 두껍고 풍성해집니다.
+Oscillator HyperSaw/DetuneSpread	Spread (디튠 폭)	겹친 톱니파끼리 음정을 얼마나 어긋나게 할지 정합니다. 낮으면 두꺼운 유니즌, 높으면 큰 슈퍼소우 소리가 됩니다.
+Oscillator HyperSaw/CrossOscillatorSyncFrequency	Sync frequency (싱크 주파수)	HyperSaw 내부 싱크 오실레이터의 주파수 오프셋입니다. 돌리면 싱크 특유의 음색 변화가 납니다.
+Oscillator HyperSaw/FilterEnv > Pitch	Filter env > pitch (필터 엔벨로프 → 음정)	필터 엔벨로프로 오실레이터의 음정을 휘게 합니다.
+Oscillator HyperSaw/FilterEnv > SyncFrequency	Filter env > sync (필터 엔벨로프 → 싱크)	필터 엔벨로프로 HyperSaw 오실레이터의 Sync Frequency를 훑습니다.
+Oscillator Wavetable/WaveTableSelect	Wavetable (웨이브테이블)	웨이브테이블을 고릅니다. 웨이브테이블은 여러 파형의 묶음이고, 오실레이터는 Index를 따라 그 안을 이동합니다.
+Oscillator Wavetable/WaveTableIndex	Index (테이블 위치)	웨이브테이블 안의 위치입니다. LFO나 엔벨로프로 움직여야 웨이브테이블 소리가 살아납니다. 고정해 두면 한 위치의 파형만 계속 들립니다.
+Oscillator Wavetable/Interpolation	Interpolation (보간)	Index가 움직일 때 테이블 안의 파형끼리 얼마나 부드럽게 이어지는지 정합니다. 0이면 매끄럽게 변하고, 높이면 파형에서 파형으로 계단처럼 건너뜁니다.
+Oscillator Wavetable/FormantShift	Formant shift (포먼트 이동)	Grain, Formant 타입 전용입니다. 테이블의 포먼트(음색을 정하는 공명 대역)를 위아래로 옮깁니다. 싱크 스윕과 조금 비슷한 소리가 납니다.
+Oscillator Wavetable/Sync	Formant spread (포먼트 간격)	Complex Grain, Formant 타입 전용입니다. 포먼트 사이를 벌립니다. 효과는 Formant Shift 값에 따라 달라집니다.
+Oscillator Wavetable/Internal Detune	Local detune / detune (내부 디튠)	Wave PWM: 두 테이블 복사본에 내장된 디튠입니다. Complex 타입: 한 옥타브 떨어진 두 번째 레이어를 첫 레이어와 어긋나게 튜닝합니다.
+Oscillator Wavetable/FM Amount	FM amount (FM 적용량)	웨이브테이블 오실레이터의 주파수 변조 세기입니다. 올릴수록 배음이 늘어 거칠고 금속성인 소리가 됩니다.
+Oscillator Wavetable/FM Mode WaveTable	FM mode (FM 방식)	웨이브테이블 모드에서 오실레이터 2에 걸 변조를 고릅니다. 주파수 변조, 또는 위상 변조(디지털 FM 신스 방식)입니다.
+Oscillator Wavetable/FilterEnv > Pitch	Filter env > pitch (필터 엔벨로프 → 음정)	필터 엔벨로프로 오실레이터 2의 음정을 휘게 합니다.
+Oscillator Wavetable/FilterEnv > FM	Filter env > FM (필터 엔벨로프 → FM)	필터 엔벨로프로 FM Amount를 움직입니다.
+Oscillator 3/Mode	Oscillator 3 (오실레이터 3)	Off, Slave(오실레이터 2를 Shape와 변조까지 그대로 따라감), 또는 자체 고정 파형 중에서 고릅니다. 소리를 더 두껍게 할 때 씁니다.
+Oscillator 3/Semitone	Semitone (반음 단위 음정)	오실레이터 3의 음정입니다. Slave 모드에서는 무시됩니다.
+Oscillator 3/Detune	Detune (음정 어긋남)	오실레이터 3을 아래쪽으로 어긋나게 튜닝합니다. Slave 모드에서는 무시됩니다.
+Oscillator 3/Volume	Volume (볼륨)	오실레이터 3의 음량입니다.
+Oscillators/KeyMode	Key mode (발음 방식)	Poly는 화음을 연주합니다. Mono 1~4는 한 번에 한 음만 내며, multi/single trigger와 포르타멘토 방식(항상 또는 레가토일 때만)이 서로 다릅니다. Hold는 모든 건반을 뗀 뒤 새 건반을 칠 때까지 노트를 유지합니다.
+Oscillators/Phase Init	Initial phase (시작 위상)	Off면 아날로그 신스처럼 오실레이터가 아무 지점에서나 시작합니다. 다른 값은 매 노트를 같은 지점에서 시작시켜, 펀치 있고 매번 똑같은 어택을 냅니다. 베이스나 타악기 소리에 유용합니다.
+Oscillators/Volume+Saturation	Osc volume / saturation (오실레이터 볼륨 / 포화)	필터로 들어가는 오실레이터 레벨입니다. 가운데가 최대 레벨이고, 더 돌리면 필터 섹션에서 고른 Saturation이 걸립니다. 소리가 갑자기 지저분해지면 이 노브가 가운데를 넘었는지 확인합니다.
+Suboscillator/Volume	Sub oscillator (서브 오실레이터)	오실레이터 1보다 한 옥타브 아래 음을 내는 서브 오실레이터의 레벨입니다. 올리면 저음이 단단해집니다. HyperSaw에서는 HyperSub로 크로스페이드됩니다.
+Suboscillator/Shape	Sub shape (서브 파형)	서브 오실레이터의 파형을 square 또는 triangle로 고릅니다. square가 더 굵고, triangle이 더 부드럽습니다.
+Noise Oscillator/Volume	Noise (노이즈)	노이즈 발생기의 레벨입니다. 바람, 숨소리, 타악기 어택, 라이저 효과에 씁니다.
+Noise Oscillator/Color	Noise colour (노이즈 색)	노이즈의 음색입니다. 왼쪽은 어둡고, 오른쪽은 밝고, 가운데는 화이트 노이즈입니다.
+Ring Modulator/Volume	Ring modulator (링 모듈레이터)	오실레이터 1과 2를 곱한 신호의 레벨입니다. 종소리 같거나 금속성인 음색이 납니다. 두 오실레이터의 음정 간격에 따라 소리가 크게 달라집니다.
+Patch Common/Portamento	Portamento (음 사이 미끄러짐)	음과 음 사이를 미끄러지는 글라이드 시간입니다. 0이면 글라이드가 없고, 올릴수록 천천히 미끄러집니다. 동작 방식은 Key Mode에 따라 달라집니다.
+Patch Common/Punch Intensity	Punch (펀치)	Amp 엔벨로프의 어택이 빠를 때 노트 시작에 끊어 치는 맛을 더합니다.
+Filter/Cutoff	Cutoff (차단 주파수)	필터가 깎기 시작하는 주파수로, 가장 중요한 음색 노브입니다. Low pass에서 낮추면 어둡고 둔해지고, 올리면 밝아집니다. 필터 엔벨로프와 LFO는 이 위치를 기준으로 Cutoff를 움직입니다.
+Filter/Resonance	Resonance (공진)	Cutoff 근처 주파수를 강조합니다. 올리면 소리가 날카로워지고 휘파람처럼 울리며, 아주 높으면 스스로 발진합니다. 스피커와 귀를 조심합니다. 올려 두면 Cutoff를 움직일 때 스윕이 더 또렷하게 들립니다.
+Filter/Envelope Amount	Env amount (엔벨로프 적용량)	필터 엔벨로프가 Cutoff를 얼마나 움직일지 정합니다. 올리면 노트마다 필터가 열렸다 닫히는 움직임이 커집니다. 0이면 필터 엔벨로프를 돌려도 변화가 없습니다. 베이스: Cutoff를 낮추고 Env Amount로 어택을 만듭니다.
+Filter/Keyfollow	Key follow (건반 추종)	Cutoff가 건반을 얼마나 따라가는지 정합니다. 올리면 높은 음일수록 필터가 더 열려, 음역 전체에서 음색이 고르게 유지됩니다. 0이면 높은 음이 상대적으로 어둡게 들립니다.
+Filter/Mode	Filter mode (필터 종류)	Low pass(고음을 깎음), High pass(저음을 깎음), Band pass(한 대역만 남김), Band stop(한 대역만 제거) 중에서 고릅니다. Filter 1에는 1~4 pole 아날로그 래더 모델도 있으며, 자체 포화가 있습니다. pole이 많을수록 더 가파르게 깎습니다.
+Filter/Polarity	Env polarity (엔벨로프 극성)	이 필터에 대한 엔벨로프 효과를 뒤집습니다. Cutoff가 위가 아니라 아래로 움직입니다.
+Filter 2/Offset for FilterLink	Cutoff 2 offset (Cutoff 2 간격)	Filter Link가 켜져 있으면 Filter 2가 Filter 1의 Cutoff를 따라가고, 이 노브가 둘 사이 간격을 정합니다.
+Filters/Balance	Filter balance (필터 밸런스)	두 필터 출력을 섞는 비율입니다. 왼쪽 끝은 Filter 1만, 가운데는 둘 다, 오른쪽 끝은 Filter 2만 들립니다.
+Filters/Routing	Filter routing (필터 연결 방식)	Serial: 필터를 차례로 통과합니다(4 또는 6 pole로 더 가파름). Parallel: 두 필터를 나란히 겁니다. Split: 오실레이터 1과 서브는 Filter 1로, 나머지는 Filter 2로 보내 좌우로 나눕니다.
+Filters/Cutoff Link	Cutoff link (Cutoff 연동)	Cutoff 노브 하나로 두 필터를 함께 움직입니다. 이때 두 번째 Cutoff 노브는 오프셋(간격)을 정합니다.
+Filters/Keyfollow Base	Key follow base (건반 추종 기준음)	Key Follow의 기준이 되는 음입니다. 이보다 높은 음은 필터를 열고, 낮은 음은 닫습니다.
+Voice Saturation/Type	Saturation (보이스별 디스토션)	필터 앞에서 보이스마다 거는 디스토션입니다(soft~hard, digital, wave shaper, bit/rate reducer ...). 얼마나 세게 걸릴지는 위쪽 Osc Volume을 가운데보다 얼마나 더 올렸는지로 정합니다.
+Surround/Balance	Balance (서라운드 밸런스)	파트의 서라운드 채널 밸런스입니다.
+Global Surround/Output Control	Second / third output (두 번째 / 세 번째 출력)	파트의 추가 출력을 어디로 보낼지 정합니다(아날로그 또는 USB 출력).
+Filter Envelope/Attack	Attack (상승 시간)	필터 엔벨로프가 최고점까지 올라가는 시간입니다. 짧으면 노트 시작부터 밝고, 길면 필터가 천천히 열립니다. Env Amount가 0이면 효과가 없습니다.
+Filter Envelope/Decay	Decay (감쇠 시간)	최고점에서 Sustain 레벨까지 내려오는 시간입니다. 짧으면 짧게 튀는 플럭, 길면 천천히 어두워지는 소리가 됩니다.
+Filter Envelope/Sustain	Sustain (유지 레벨)	건반을 누르는 동안 유지되는 필터 엔벨로프 레벨입니다. 0이면 Decay 뒤 필터가 Cutoff 위치로 돌아갑니다.
+Filter Envelope/Sustain Time	Sustain slope (서스테인 기울기)	건반을 누르고 있는 동안 Sustain 레벨을 평평하게 두지 않고, 왼쪽이면 서서히 내려가고 오른쪽이면 서서히 올라가게 합니다.
+Filter Envelope/Release	Release (여운 시간)	건반을 뗀 뒤 필터 엔벨로프가 사라지는 시간입니다.
+Amp Envelope/Attack	Attack (상승 시간)	소리가 커지는 속도입니다. 짧으면 플럭이나 베이스처럼 바로 나오고, 길면 패드처럼 서서히 떠오릅니다.
+Amp Envelope/Decay	Decay (감쇠 시간)	최고점에서 Sustain 볼륨까지 내려오는 시간입니다. Sustain이 낮을수록 차이가 잘 들립니다.
+Amp Envelope/Sustain	Sustain (유지 레벨)	건반을 누르는 동안 유지되는 볼륨입니다. 0이면 누르고 있어도 Decay 뒤에 소리가 사라집니다(플럭, 피아노류).
+Amp Envelope/Sustain Time	Sustain slope (서스테인 기울기)	건반을 누르고 있는 동안 볼륨을 왼쪽이면 서서히 줄이고, 오른쪽이면 서서히 키웁니다.
+Amp Envelope/Release	Release (여운 시간)	건반을 뗀 뒤 소리가 울리다 사라지는 시간입니다. 짧으면 딱 끊기고, 길면 여운이 남습니다.
+Envelope/Attack	Attack (상승 시간)	엔벨로프 3과 4는 모듈레이션 매트릭스에서 쓰는 추가 엔벨로프입니다. 이 값은 올라가는 시간입니다. 매트릭스에서 소스로 지정해야 소리에 영향을 줍니다.
+Envelope/Decay	Decay (감쇠 시간)	최고점에서 Sustain 레벨까지 내려오는 시간입니다.
+Envelope/Sustain	Sustain (유지 레벨)	건반을 누르는 동안 유지되는 레벨입니다.
+Envelope/Sustain Time	Sustain slope (서스테인 기울기)	건반을 누르고 있는 동안 Sustain 레벨을 서서히 내리거나 올립니다.
+Envelope/Release	Release (여운 시간)	건반을 뗀 뒤 엔벨로프가 되돌아가는 시간입니다.
+LFO/Rate	Rate (속도)	Clock에 동기화하지 않았을 때의 LFO 속도입니다. 느리면 천천히 일렁이고, 빠르면 떨림이나 거친 변조가 됩니다.
+LFO/Shape	LFO shape (LFO 파형)	LFO의 파형입니다. sine, triangle, saw, square, sample & hold, sample & glide, 또는 spectral wave 중에서 고릅니다. sine은 부드러운 흔들림, square는 두 값 사이 전환, sample & hold는 무작위 계단입니다.
+LFO/Contour	Contour (파형 굴곡)	LFO 파형을 휘게 합니다. 예를 들어 sine을 triangle이나 square 쪽으로 바꿉니다.
+LFO/Clock	Clock (템포 동기)	LFO를 자유 속도 대신 템포(음표 길이)에 맞춥니다.
+LFO Clock/Switch	Clock sync (템포 동기 전환)	자유 속도와 템포 동기 속도 사이를 전환합니다.
+LFO Clock/Divider	Clock value (동기 음표 길이)	템포에 맞춘 LFO의 음표 길이입니다.
+LFO/Keyfollow	Key follow (건반 추종)	높은 음일수록 LFO가 빨라집니다.
+LFO/Trigger Phase	Trigger phase (재시작 위상)	Off: LFO가 계속 자유롭게 돕니다. 다른 값: 노트마다 파형의 이 지점에서 LFO를 다시 시작합니다. 노트마다 같은 움직임을 원할 때 씁니다.
+LFO/Envelope Mode	Envelope mode (엔벨로프 모드)	LFO가 노트마다 한 주기만 돌고 멈춥니다. 간단한 추가 엔벨로프처럼 쓸 수 있습니다.
+LFO/Poly Mode	Poly / mono (보이스별 / 공용)	Poly: 보이스마다 조금씩 어긋난 자기 LFO를 가집니다. Mono: 모든 보이스가 LFO 하나를 함께 씁니다. 화음에서 Poly는 음마다 흩어져 움직이고, Mono는 다 같이 움직입니다.
+LFO/Fade In	Fade in (서서히 들어옴)	노트가 시작된 뒤 LFO 3이 서서히 들어옵니다. 고전적인, 늦게 걸리는 비브라토입니다.
+LFO/Dest Assign Target	Assign target (자유 목적지)	이 LFO가 움직일 목적지를 자유롭게 고릅니다(모든 모듈레이션 대상 가능).
+LFO/Dest Assign Amount	Assign amount (자유 목적지 적용량)	LFO가 Assign Target을 얼마나 움직일지 정합니다. 0이면 목적지를 골라도 변화가 없습니다.
+LFO 1/Dest Osc1	Osc 1 pitch (오실레이터 1 음정)	LFO 1이 오실레이터 1의 음정을 얼마나 흔들지 정합니다(비브라토). 비브라토는 아주 작은 값이면 충분합니다.
+LFO 1/Dest Osc2	Osc 2 pitch (오실레이터 2 음정)	LFO 1이 오실레이터 2(와 3)의 음정을 얼마나 흔들지 정합니다.
+LFO 1/Dest Pulsewidth	Pulse width (펄스 폭)	LFO 1이 두 오실레이터의 펄스 폭을 얼마나 움직일지 정합니다(PWM). Shape가 오른쪽(펄스파)이어야 들립니다.
+LFO 1/Dest Reso1+2	Resonance (공진)	LFO 1이 두 필터의 Resonance를 얼마나 움직일지 정합니다.
+LFO 1/Dest Filtergain	Filter gain (필터 입력 레벨)	LFO 1이 필터로 들어가는 레벨을 얼마나 움직일지 정합니다. 트레몰로와 비슷한 효과입니다.
+LFO 2/Dest Cutoff1	Cutoff 1 (차단 주파수 1)	LFO 2가 Filter 1의 Cutoff를 얼마나 움직일지 정합니다. 와우 같은 움직임이 납니다.
+LFO 2/Dest Cutoff2	Cutoff 2 (차단 주파수 2)	LFO 2가 Filter 2의 Cutoff를 얼마나 움직일지 정합니다.
+LFO 2/Dest Shape1+2	Shape (파형 모양)	LFO 2가 오실레이터 1과 2의 Shape를 얼마나 움직일지 정합니다. 음색이 계속 변하는 소리가 됩니다.
+LFO 2/Dest FM Amount	FM amount (FM 적용량)	LFO 2가 FM Amount를 얼마나 움직일지 정합니다.
+LFO 2/Dest Panorama	Panorama (좌우 위치)	LFO 2가 소리를 좌우로 얼마나 움직일지 정합니다(오토 팬).
+Assign Slot/Source	Matrix source (매트릭스 소스)	무엇으로 변조할지 고릅니다. 엔벨로프, LFO, velocity, Mod Wheel, Aftertouch, MIDI 컨트롤러 등이 있습니다. 슬롯 하나는 소스 하나를 최대 세 목적지로 보냅니다. 예: velocity를 Cutoff로 보내면 세게 칠수록 밝아집니다.
+Assign Slot/Destination	Matrix destination (매트릭스 목적지)	이 소스가 움직일 파라미터를 고릅니다. Amount가 0이면 목적지를 골라도 변화가 없습니다.
+Assign Slot/Amount	Matrix amount (매트릭스 적용량)	소스가 목적지를 얼마나, 어느 방향으로 움직일지 정합니다. 음수는 방향을 뒤집습니다. 예: 음수로 두면 Mod Wheel을 올릴수록 값이 내려갑니다.
+Arpeggiator/Mode	Arpeggiator mode (아르페지에이터 모드)	off, up, down, up and down, as played, random, chord 중에서 고릅니다. Arp to Matrix를 고르면 패턴이 모듈레이션 매트릭스만 구동합니다.
+Arpeggiator/Pattern	Pattern (리듬 패턴)	아르페지오의 리듬 패턴입니다. User는 아래에서 직접 그린 패턴입니다.
+Arpeggiator/OctaveRange	Octaves (옥타브 범위)	아르페지오가 몇 옥타브를 올라간 뒤 처음으로 돌아갈지 정합니다.
+Arpeggiator/Clock	Resolution (스텝 길이)	아르페지오 한 스텝의 음표 길이입니다. 보통 1/16을 씁니다.
+Arpeggiator/NoteLength	Note length (노트 길이)	아르페지오 노트를 짧게 또는 길게 합니다. 짧으면 스타카토, 길면 레가토에 가깝습니다.
+Arpeggiator/Swing	Swing (스윙)	한 스텝 걸러 뒤로 밀어 셔플 느낌을 줍니다. 약 66 %면 완전한 셋잇단 스윙입니다.
+Arpeggiator/HoldEnable	Hold (유지)	건반에서 손을 떼도 아르페지오가 계속 돕니다.
+Arpeggiator/UserPatternLength	Pattern length (패턴 길이)	User 패턴의 스텝 수입니다.
+Arpeggiator User Pattern/Step Velocity	Step (스텝)	User 패턴: 막대를 위아래로 끌어 스텝의 velocity를, 오른쪽 끝을 끌어 길이를 정합니다.
+Arpeggiator User Pattern/Step Length	Step length (스텝 길이)	User 패턴: 이 스텝의 길이입니다.
+Arpeggiator User Pattern/Step Bitfield	Step on/off (스텝 켜기/끄기)	User 패턴: 이 스텝을 연주할지 정합니다.
+VirusControl/ExecuteARPShiftLeft	Shift left (왼쪽으로 밀기)	User 패턴을 한 스텝 왼쪽으로 옮깁니다.
+VirusControl/ExecuteARPShiftRight	Shift right (오른쪽으로 밀기)	User 패턴을 한 스텝 오른쪽으로 옮깁니다.
+VirusControl/ExecuteARPRandomVelo	Random velocity (무작위 벨로시티)	User 패턴의 스텝들에 velocity를 무작위로 줍니다.
+VirusControl/ExecuteARPRandomLength	Random length (무작위 길이)	User 패턴의 스텝들에 길이를 무작위로 줍니다.
+VirusControl/ExecuteARPRandomNote	Random steps (무작위 스텝)	User 패턴의 스텝들을 무작위로 켜고 끕니다.
+Patch Common/Volume	Patch volume (패치 볼륨)	패치 전체의 음량입니다. 100 근처로 두면 여러 음을 동시에 쳐도 여유(헤드룸)가 남습니다.
+Patch Common/Panorama	Panorama (좌우 위치)	패치의 좌우 위치입니다.
+Patch Common/Transpose	Transpose (조옮김)	패치 전체를 반음 단위로 옮깁니다.
+Patch Common/Bender Up	Bend up (위쪽 벤드 폭)	피치 벤더를 위로 올렸을 때 음정이 올라가는 폭(반음 단위)입니다. 2면 한 음, 12면 한 옥타브입니다.
+Patch Common/Bender Down	Bend down (아래쪽 벤드 폭)	피치 벤더를 아래로 내렸을 때 음정이 내려가는 폭(반음 단위)입니다.
+Patch Common/Bender Scale	Bender scale (벤더 곡선)	Linear 또는 exponential입니다. exponential은 벤더 가운데 근처에서 더 섬세하게 조절됩니다.
+Patch Common/Smooth Mode	Smooth mode (변화 다듬기)	파라미터 변화를 어떻게 부드럽게 할지 정합니다. off, on, automatic, per note, 또는 음표 길이로 양자화해 리듬에 맞춰 계단식으로 바뀌게 할 수 있습니다.
+Unison/Mode	Unison voices (유니즌 보이스 수)	한 노트에 보이스를 몇 개 겹칠지 정합니다(Twin~16). 올리면 두껍고 넓어지지만, 동시에 낼 수 있는 음 수가 줄어듭니다.
+Unison/Detune	Unison detune (유니즌 디튠)	겹친 보이스끼리 음정을 얼마나 어긋나게 할지 정합니다. 낮으면 두툼하고, 높으면 출렁이며 틀어진 듯 들립니다.
+Unison/Pan Spread	Pan spread (스테레오 퍼짐)	겹친(또는 나뉜) 보이스를 스테레오로 얼마나 넓게 펼칠지 정합니다. 0이면 가운데에 모입니다.
+Unison/LFO Phase	LFO phase (LFO 위상 차이)	겹친 보이스마다 LFO 위상을 어긋나게 해 더 살아 움직이는 소리를 만듭니다.
+Velocity Response/Volume	Velocity > volume (벨로시티 → 볼륨)	세게 칠수록 얼마나 커질지 정합니다. 0이면 세기와 상관없이 같은 음량입니다.
+Velocity Response/Panorama	Velocity > panorama (벨로시티 → 좌우 위치)	velocity로 소리를 좌우로 얼마나 움직일지 정합니다.
+Velocity Response/FM Amount	Velocity > FM (벨로시티 → FM)	velocity가 FM Amount(또는 HyperSaw Sync)를 얼마나 바꿀지 정합니다. 세게 칠수록 거칠어지게 만들 수 있습니다.
+Velocity Response/Osc Shape	Velocity > shape (벨로시티 → 파형 모양)	velocity가 이 오실레이터의 Shape를 얼마나 바꿀지 정합니다(HyperSaw는 Density, 웨이브테이블은 Index).
+Velocity Response/Pulse Width	Velocity > pulse width (벨로시티 → 펄스 폭)	velocity가 Pulse Width를 얼마나 바꿀지 정합니다.
+Velocity Response/Filter Envelope Amount	Velocity > env amount (벨로시티 → 엔벨로프 적용량)	velocity가 이 필터의 Env Amount를 얼마나 바꿀지 정합니다. 세게 칠수록 필터가 더 열려 밝아집니다.
+Velocity Response/Filter Resonance	Velocity > resonance (벨로시티 → 공진)	velocity가 이 필터의 Resonance를 얼마나 바꿀지 정합니다.
+Softknobs/Softknob	Soft knob (소프트 노브)	연주용 노브입니다. 아래 Destination에 지정한 파라미터를 조절합니다(Virus 패널에도 있습니다).
+Soft Knobs/Destination	Soft knob destination (소프트 노브 대상)	이 소프트 노브가 조절할 파라미터를 고릅니다.
+Soft Knobs/Name	Soft knob name (소프트 노브 이름)	소프트 노브 위에 표시되는 단어입니다.
+Multi Part Parameter/Detune	Part detune (파트 미세 튜닝)	파트 전체의 음정을 미세하게 조정합니다.
+Multi Part Parameter/Output Select Control	Part output (파트 출력)	파트가 나갈 출력을 고릅니다. USB 1(Out 1), USB 2(Out 2), USB 3(Out 3, 3출력 구성일 때), 또는 아날로그 출력입니다.
+Input/Mode	Input mode (입력 모드)	외부 입력을 오실레이터 대신(또는 함께) 이 파트의 필터와 이펙트로 보냅니다. Dynamic: 노트와 엔벨로프에 따라 소리 납니다. Static: 노트 없이 항상 켜져 있습니다.
+Input/Select	Input select (입력 선택)	입력 채널을 고릅니다: left, both, right. TI Revive의 3 Outs / 1 Input 구성에서는 플러그인의 Sidechain 입력입니다.
+Input/Atomizer	Atomizer (아토마이저)	입력 신호를 건반으로 연주하는 라이브 루퍼입니다. 켜면 Virus의 Atomizer 키를 쓸 수 있습니다.
+Input Follower/Select	Input follower (입력 팔로워)	입력 신호의 레벨을 엔벨로프로 써서 필터 엔벨로프를 대신합니다. 다른 트랙에 맞춘 더킹이나 오토 와우에 좋습니다.
+Input Follower/Attack	Follower attack (팔로워 반응 속도)	입력 레벨이 커질 때 팔로워가 얼마나 빨리 반응할지 정합니다.
+Input Follower/Release	Follower release (팔로워 복귀 속도)	입력이 작아질 때 팔로워가 얼마나 빨리 내려올지 정합니다.
+Input Follower/Level	Follower sensitivity (팔로워 감도)	팔로워가 입력에 얼마나 강하게 반응할지 정합니다.
+FX/Delay Switch	Delay on/off (딜레이 켜기/끄기)	딜레이 이펙트를 켜거나 끕니다.
+FX/Reverb Switch	Reverb on/off (리버브 켜기/끄기)	리버브 이펙트를 켜거나 끕니다.
+Delay/Type	Delay type (딜레이 종류)	Classic 딜레이, 또는 테이프 딜레이(clocked, free, Doppler)입니다. Doppler는 실제 테이프처럼 시간을 바꿀 때 음정이 휩니다.
+Delay/Mode	Delay mode (딜레이 방식)	simple 딜레이, ping-pong(좌우를 비율대로 오감), 또는 템포에 맞춘 리듬 패턴 중에서 고릅니다.
+Delay/Send	Delay send (딜레이 보내는 양)	소리를 딜레이로 얼마나 보낼지 정합니다. 끝까지 올리면 원음 없이 메아리만 남습니다.
+Delay/Time	Delay time (딜레이 시간)	밀리초 단위 딜레이 시간입니다(Clock이 꺼져 있을 때 씁니다).
+Delay/Clock	Delay clock (딜레이 템포 동기)	딜레이 시간을 템포에 맞춘 음표 길이로 정합니다.
+Delay/Feedback	Feedback (반복량)	반복이 몇 번 들릴지 정합니다. 올릴수록 메아리가 오래 이어집니다.
+Delay/Color	Colour (음색)	반복될 때마다 메아리를 더 어둡게(왼쪽) 또는 더 밝게(오른쪽) 만듭니다.
+Delay/LFO Rate	Mod rate (변조 속도)	딜레이 시간을 흔드는 딜레이 전용 LFO의 속도입니다.
+Delay/LFO Depth	Mod depth (변조 깊이)	딜레이 LFO가 시간을 얼마나 흔들지 정합니다. 코러스 같은, 또는 테이프 같은 흔들림이 납니다.
+Delay/LFO Shape	Mod shape (변조 파형)	딜레이 LFO의 파형입니다. S&G는 테이프 에코 느낌을 줍니다.
+Delay/Tape Delay Time	Tape time (테이프 딜레이 시간)	테이프 딜레이의 딜레이 시간입니다.
+Delay/Tape Delay Left Clock	Left clock (왼쪽 템포 동기)	왼쪽 테이프 딜레이 채널의 음표 길이입니다.
+Delay/Tape Delay Right Clock	Right clock (오른쪽 템포 동기)	오른쪽 테이프 딜레이 채널의 음표 길이입니다.
+Delay/Tape Delay Ratio	Ratio (좌우 비율)	free 테이프 딜레이의 좌우 시간 비율입니다.
+Delay/Tape Delay Feedback	Tape feedback (테이프 반복량)	테이프 딜레이의 반복량입니다. 가운데에서 반복이 끝없이 이어지고, 그 위로는 더 커지지 않고 포화됩니다.
+Delay/Tape Delay Center Frequency	Tape frequency (테이프 대역 중심)	반복음이 어느 주파수 대역을 남길지 정합니다. 오래된 테이프 기계의 음색과 비슷합니다.
+Delay/Tape Delay Bandwidth	Tape bandwidth (테이프 대역폭)	그 대역의 폭입니다. 값이 높을수록 반복음이 가늘어집니다.
+Delay/Tape Delay Modulation	Tape modulation (테이프 흔들림)	테이프의 wow & flutter(속도 흔들림)입니다.
+Reverb/Mode	Reverb mode (리버브 방식)	일반 리버브, 또는 리버브 꼬리를 반복하는 두 가지 피드백 모드입니다.
+Reverb/Type	Room type (공간 종류)	공간의 크기입니다: ambience, small room, large room, hall.
+Reverb/Send	Reverb send (리버브 보내는 양)	리버브를 얼마나 걸지 정합니다. 끝까지 올리면 원음 없이 리버브만 남습니다.
+Reverb/Time	Reverb time (잔향 길이)	리버브 꼬리의 길이입니다.
+Reverb/Damping	Damping (고음 흡수)	꼬리에서 고음을 깎습니다. 부드러운 재질로 된 방처럼 들립니다.
+Reverb/Color	Colour (음색)	리버브를 더 어둡게 또는 더 밝게 합니다.
+Reverb/Predelay	Predelay (리버브 시작 지연)	리버브가 시작되기 전의 틈입니다. 원음이 리버브에 묻히지 않고 또렷하게 들립니다.
+Reverb/Clock	Predelay clock (프리딜레이 템포 동기)	Predelay를 템포에 맞춥니다.
+Reverb/Feedback	Feedback (반복량)	피드백 모드에서 리버브가 몇 번 반복될지 정합니다.
+EQ/Low Frequency	Low EQ frequency (저역 EQ 주파수)	저역 셸프의 기준 주파수입니다.
+EQ/Low Gain	Low EQ gain (저역 EQ 증감)	저역을 올리거나 깎습니다.
+EQ/Mid Frequency	Mid EQ frequency (중역 EQ 주파수)	중역 밴드의 중심 주파수입니다. Q를 높이고 훑으면 와우 효과가 납니다.
+EQ/Mid Gain	Mid EQ gain (중역 EQ 증감)	중역 밴드를 올리거나 깎습니다.
+EQ/Mid Q	Mid EQ Q (중역 대역폭)	중역 밴드의 폭입니다. 낮으면 넓게, 높으면 좁게 걸립니다.
+EQ/High Frequency	High EQ frequency (고역 EQ 주파수)	고역 셸프의 기준 주파수입니다.
+EQ/High Gain	High EQ gain (고역 EQ 증감)	고역을 올리거나 깎습니다.
+Patch Distortion/Type	Distortion type (디스토션 종류)	파트 전체에 거는 디스토션입니다(보이스별 Saturation과 다름). soft~hard 곡선, fold, bounce, bit/rate reducer, 여러 오버드라이브 모델이 있습니다.
+Patch Distortion/Intensity	Intensity (세기)	디스토션을 얼마나 세게 걸지 정합니다.
+Patch Distortion/Mix	Mix (섞는 비율)	깨끗한 소리와 디스토션 소리를 섞는 비율입니다. 낮추면 원음의 힘을 살리면서 질감만 더할 수 있습니다.
+Patch Distortion/Quality	Quality (특성)	일부 디스토션 종류의 성격을 정합니다.
+Patch Distortion/Tone127	Tone (톤)	오버드라이브 종류의 톤 조절입니다(어둡게 또는 밝게).
+Patch Distortion/Tone64	Tone (톤)	오버드라이브 종류의 톤 조절입니다. 로우패스 방식이라 내리면 더 부드러워집니다.
+Patch Distortion/Treble Booster	Treble booster (고음 부스터)	디스토션 앞에서 중고역을 밀어 올려 기타 같은 생생한 드라이브를 만듭니다.
+Patch Distortion/High Cut	High cut (고음 차단)	디스토션 뒤에서 거친 고음을 깎습니다.
+Analog Boost/Type	Character (캐릭터)	캐릭터 이펙트입니다: analog boost, 빈티지 모델, pad opener, lead·bass enhancer, stereo widener, speaker cabinet.
+Analog Boost/Intensity	Intensity (세기)	캐릭터 이펙트의 세기입니다.
+Analog Boost/Tune	Tune (주파수 조정)	캐릭터 이펙트의 주파수 또는 톤 설정입니다.
+Chorus/Type	Chorus type (코러스 종류)	classic, vintage(BBD 방식), hyper chorus(거대하고 단순함), air chorus(은은한 스테레오), vibrato, rotary speaker 중에서 고릅니다.
+Chorus/Mix	Mix (섞는 비율)	원음과 효과음의 비율입니다(classic chorus는 가운데에서 효과가 가장 강합니다).
+Chorus/Mix2	Mix (섞는 비율)	코러스의 원음/효과음 비율입니다.
+Chorus/Delay	Delay (기본 지연 시간)	classic chorus의 기본 지연 시간입니다.
+Chorus/Feedback	Feedback (되먹임)	코러스 출력을 다시 입력으로 돌려 플랜저 같은 소리를 냅니다.
+Chorus/LFO Rate	Rate (속도)	코러스 변조의 속도입니다.
+Chorus/LFO Depth	Depth (깊이)	코러스 변조의 양입니다. 올릴수록 출렁임이 커집니다.
+Chorus/LFO Shape	Shape (LFO 파형)	코러스 LFO의 파형입니다.
+Chorus/Amount	Amount (지연선 수)	hyper chorus: 한쪽당 지연선 수(1~3)입니다.
+Chorus/X Over	X-over (저역 분리)	저역을 코러스에서 빼서 베이스를 단단하게 유지합니다.
+Chorus/Speed	Rotor speed (로터 속도)	rotary speaker: slow 또는 fast입니다. 로터가 서서히 빨라지고 느려집니다.
+Chorus/Mic Angle	Mic angle (마이크 각도)	rotary speaker: 마이크 각도로 스테레오 폭을 정합니다.
+Chorus/Distance	Mic distance (마이크 거리)	rotary speaker: 마이크가 가까울수록 트레몰로가 강해집니다.
+Chorus/LowHigh Bal	Low/high balance (저음/고음 밸런스)	rotary speaker: 베이스 로터와 혼의 밸런스입니다.
+Phaser/Mix	Mix (섞는 비율)	페이저의 원음/효과음 비율입니다.
+Phaser/Frequency	Frequency (중심 주파수)	페이저 노치의 중심 주파수입니다.
+Phaser/Feedback	Feedback (공진)	페이저의 공진입니다. 올리면 소리가 더 날카롭고 진해집니다.
+Phaser/Rate	Rate (속도)	페이저 스윕의 속도입니다.
+Phaser/Depth	Depth (깊이)	페이저 스윕의 깊이입니다.
+Phaser/Spread	Spread (노치 간격)	노치 사이의 간격입니다.
+Phaser/Stages	Stages (단 수)	필터 단 수(1~6)입니다. 많을수록 스윕이 복잡해집니다.
+Filter Bank/Type	Filterbank type (필터뱅크 종류)	링 모듈레이터, 주파수 시프터, 모음 필터, 콤 필터, 크로스페이드 필터(low → band → high pass), 가변 기울기 필터 중에서 고릅니다. 모두 파트 전체에 걸립니다.
+Filter Bank/Mix	Mix (섞는 비율)	원음/효과음 비율입니다(링 모듈레이터는 가운데에서 진폭 변조가 됩니다).
+Filter Bank/Frequency	Frequency (변조 주파수)	링 모듈레이터 / 주파수 시프터: 변조용 사인파의 주파수입니다. 가운데 근처에서는 느린 트레몰로 같은 효과가 납니다.
+Filter Bank/Filter Frequency	Cutoff (차단 주파수)	크로스페이드 필터와 가변 기울기 필터의 Cutoff입니다.
+Filter Bank/Comb Frequency	Comb pitch (콤 음정)	콤 필터가 공진하는 음입니다.
+Filter Bank/Vowel Frequency	Vowel (모음)	모음(u, o, a, e, i ...)을 훑습니다. 토크박스 같은 효과입니다.
+Filter Bank/Resonance	Resonance (공진)	필터뱅크의 공진입니다.
+Filter Bank/Filter Type	Filter type (필터 종류)	크로스페이드 필터: low pass에서 band pass를 거쳐 high pass까지 바뀝니다.
+Filter Bank/Poles	Poles (차수)	가변 기울기 필터: 2~6 pole입니다. 많을수록 가파르게 깎습니다.
+Filter Bank/Slope	Slope (기울기)	가변 기울기 필터: 각 pole을 더 완만하게 만듭니다.
+Filter Bank/Stereo Phase	Stereo phase (좌우 위상차)	좌우 사이에 차이를 줘 더 넓게 들리게 합니다.
+Filter Bank/Shape L	Shape left (왼쪽 채널 시프트)	주파수 시프터: 왼쪽 채널을 위로 이동한 주파수(오른쪽) 또는 아래로 이동한 주파수(왼쪽)로 만듭니다.
+Filter Bank/Shape R	Shape right (오른쪽 채널 시프트)	오른쪽 채널에 대해 같은 역할을 합니다.
+Vocoder/Mode	Vocoder (보코더)	보코더를 켭니다. carrier(오실레이터, 노이즈 또는 입력)를 modulator(보통 목소리가 들어오는 입력)가 빚어 냅니다. 일반 필터 대신 동작합니다.
+Vocoder/Bands	Bands (밴드 수)	필터 밴드 수입니다. 많으면 말이 또렷하고, 적으면 로봇 목소리가 됩니다.
+Vocoder/Balance	Balance (밸런스)	carrier와 modulator의 비율입니다. 가운데가 순수한 보코더 소리입니다.
+Vocoder/Spectral Balance	Spectral balance (주파수 기울기)	보코더 출력을 저역 또는 고역 쪽으로 기울입니다.
+Vocoder/Attack	Attack (반응 속도)	밴드가 modulator를 얼마나 빨리 따라갈지 정합니다.
+Vocoder/Release	Release (복귀 속도)	밴드가 얼마나 빨리 내려올지 정합니다.
+Vocoder/Carrier Center Frequency	Carrier frequency (carrier 중심 주파수)	carrier 필터뱅크의 중심 주파수입니다.
+Vocoder/Carrier Frequency Spread	Carrier spread (carrier 밴드 간격)	carrier 밴드의 간격입니다(음수면 순서가 뒤집힙니다).
+Vocoder/Carrier Q Factor	Carrier Q (carrier 밴드 가파름)	carrier 밴드의 가파름입니다.
+Vocoder/Modulator Frequency Offset	Modulator offset (modulator 이동)	modulator 밴드를 carrier에 대해 옮깁니다.
+Vocoder/Modulator Frequency Spread	Modulator spread (modulator 밴드 간격)	modulator 밴드의 간격입니다.
+Vocoder/Modulator Q Factor	Modulator Q (modulator 밴드 가파름)	modulator 밴드의 가파름입니다.
+Remote Templates/Selected Template	Remote templates (리모트 템플릿)	MIDI 컨트롤러의 노브를 Virus 파라미터에 연결하는 템플릿입니다.
+Remote Templates/Selected Knob	Selected Knob (선택한 노브)	편집 중인 템플릿의 노브입니다.
+Remote Templates/Knob Template	Knob Template (노브 대상)	이 노브가 조절할 파라미터입니다.
+Remote Templates/Knob Name	Knob Name (노브 이름)	노브의 이름입니다.
+Remote Templates/Template Name	Template Name (템플릿 이름)	템플릿의 이름입니다.
+Remote Templates/MIDI String	MIDI String (MIDI 메시지)	노브가 보내는 MIDI 메시지입니다.
+Remote Templates/MIDI String Info	MIDI String Info (MIDI 메시지 설명)	MIDI 메시지의 의미입니다.
+Remote Templates/MIDI Channel Behaviour	MIDI Channel Behaviour (MIDI 채널 방식)	템플릿이 어떤 MIDI 채널을 쓸지 정합니다.

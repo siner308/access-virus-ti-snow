@@ -65,12 +65,16 @@ endforeach()
 # 원본 스킨 한글 패치의 표 (app/skin_patch.mm이 읽는다)
 target_sources(VirusStandalone PRIVATE app/skin/labels-ko.tsv)
 set_source_files_properties(app/skin/labels-ko.tsv PROPERTIES MACOSX_PACKAGE_LOCATION Resources/skin)
+# 컨트롤 설명(한국어): TI Revive가 VTI_HELP_TEXT로 읽는다 (도움말 모드, 큰 화면의 안내판)
+target_sources(VirusStandalone PRIVATE app/help/help-ko.tsv)
+set_source_files_properties(app/help/help-ko.tsv PROPERTIES MACOSX_PACKAGE_LOCATION Resources/help)
 # Info.plist나 번역 파일만 바뀌어도 다시 링크해 POST_BUILD 서명이 다시 돌게 한다 (아니면 서명이 깨져 실행이 안 된다)
 set_property(TARGET VirusStandalone APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
     ${CMAKE_CURRENT_SOURCE_DIR}/app/en.lproj/InfoPlist.strings
     ${CMAKE_CURRENT_SOURCE_DIR}/app/ko.lproj/InfoPlist.strings
-    ${CMAKE_CURRENT_SOURCE_DIR}/app/skin/labels-ko.tsv)
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/skin/labels-ko.tsv
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/help/help-ko.tsv)
 
 # 플러그인과 broker를 앱 번들 안에 넣고 서명한다. VS_CODESIGN_IDENTITY가 "-"면 ad-hoc 서명:
 # ad-hoc은 빌드마다 서명이 바뀌어 macOS가 마이크 권한을 매번 다시 묻는다 (scripts/build.sh가 개발 인증서를 찾아 넘긴다)
