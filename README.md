@@ -68,6 +68,7 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 | 출력 장치 | Virus 메뉴 > 출력 장치 |
 | Snow 화면 / TI 화면 | Virus 메뉴 > 화면 (Snow는 4파트, TI는 16파트) |
 | 키보드·시퀀서 패널 | 보기 > 키보드·시퀀서 보이기 (⌘K) |
+| 스킨 | 보기 > 스킨: Access 원본 / Modern. 실행 중에 바로 바뀝니다 (TI Revive 설정 파일의 `skin-modern`, 플러그인 Options 페이지와 같은 설정) |
 | 화면 건반 | 마우스로 누르기. 건반을 클릭해 포커스를 주면 PC 키보드 `A W S E D F T G Y H U J K O L P ;`로 연주, `Z`/`X` 옥타브, `C`/`V` 세기 |
 | 스텝 시퀀서 | 그리드를 클릭/드래그해 노트를 찍고 ▶ 재생 (⌘R, 건반 포커스일 때 Space). 스크롤로 음역 이동 |
 | 스텝 입력 | "스텝 입력"을 켜고 건반을 누르면 커서 칸에 찍히고 다음 칸으로 넘어갑니다. 동시에 누르면 화음 |

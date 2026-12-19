@@ -9,6 +9,7 @@
 #import "sequencer_view.h"
 #include "audio_output.h"
 #include "host.h"
+#include "cc/diag.h"
 #include "midi_input.h"
 #include <algorithm>
 #include <cmath>
@@ -143,8 +144,8 @@ static NSString *supportDir(void)
     NSString *bundle = NSBundle.mainBundle.bundlePath;
     // 앱 안에 든 broker를 쓰게 한다 (TI Revive를 따로 설치하지 않아도 된다)
     setenv("TIREVIVE_BROKER", [bundle stringByAppendingPathComponent:@"Contents/Helpers/tirevive-broker"].UTF8String, 1);
-    // 원래 Access 스킨(Access 로고가 있는 헤더)만 쓴다
-    setenv("VTI_SKIN_MODERN", "0", 1);
+    // 스킨은 TI Revive 설정 파일의 skin-modern으로 고른다 (보기 메뉴, 플러그인 Options 페이지). 기본은 원래 Access 스킨.
+    // VTI_SKIN_MODERN 환경변수는 설정보다 앞서므로 앱에서는 정하지 않는다 (정하면 실행 중 전환이 막힌다)
     _frame.app = self;
     _cursorStep = -1;
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
@@ -765,6 +766,9 @@ static NSTextField *makeLabel(NSString *s)
     NSMenu *view = [[NSMenu alloc] initWithTitle:L(@"보기", @"View")];
     [view addItemWithTitle:L(@"키보드·시퀀서 보이기", @"Show Keyboard & Sequencer") action:@selector(togglePanel:) keyEquivalent:@"k"];
     [view addItemWithTitle:L(@"시퀀서 재생/정지", @"Play/Stop Sequencer") action:@selector(togglePlayMenu:) keyEquivalent:@"r"];
+    [view addItem:NSMenuItem.separatorItem];
+    [view addItemWithTitle:L(@"스킨: Access 원본", @"Skin: Original Access") action:@selector(useOriginalSkin:) keyEquivalent:@""];
+    [view addItemWithTitle:L(@"스킨: Modern", @"Skin: Modern") action:@selector(useModernSkin:) keyEquivalent:@""];
     viewItem.submenu = view;
 
     NSMenuItem *winItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
@@ -799,6 +803,11 @@ static NSTextField *makeLabel(NSString *s)
         item.state = _kind == vs::PluginKind::TI ? NSControlStateValueOn : NSControlStateValueOff;
     else if (item.action == @selector(togglePanel:))
         item.state = _panelVisible ? NSControlStateValueOn : NSControlStateValueOff;
+    else if (item.action == @selector(useOriginalSkin:) || item.action == @selector(useModernSkin:)) {
+        const bool modern = vti::cc::skin_modern(); // 플러그인 Options 페이지에서 바꾼 것도 따른다
+        item.state = (item.action == @selector(useModernSkin:)) == modern ? NSControlStateValueOn : NSControlStateValueOff;
+        return _view != nullptr;
+    }
     return YES;
 }
 
@@ -852,6 +861,43 @@ static NSTextField *makeLabel(NSString *s)
 }
 
 - (void)togglePlayMenu:(id)s { [self togglePlay]; }
+
+// 스킨 전환: 설정 파일에 쓰고 플러그인 화면만 닫았다 다시 연다 (플러그인은 화면을 열 때 스킨을 읽는다)
+- (void)useOriginalSkin:(id)s { [self switchSkin:NO]; }
+- (void)useModernSkin:(id)s { [self switchSkin:YES]; }
+- (void)switchSkin:(BOOL)modern
+{
+    if (modern == vti::cc::skin_modern())
+        return;
+    std::string err;
+    if (!vti::cc::set_skin_modern(modern, err)) {
+        [self fail:L(@"스킨 설정을 저장하지 못했습니다", @"Could not save the skin setting") detail:@(err.c_str())];
+        return;
+    }
+    [self reopenEditor];
+}
+
+- (void)reopenEditor
+{
+    if (!_view || !_window)
+        return;
+    _view->setFrame(nullptr);
+    _view->removed();
+    _view->release();
+    _view = _engine.createEditor();
+    if (!_view) {
+        [self fail:L(@"플러그인 화면을 만들지 못했습니다", @"Could not create the plug-in editor") detail:nil];
+        return;
+    }
+    ViewRect r;
+    _view->getSize(&r);
+    _editorW = MAX(200, r.getWidth());
+    _editorH = MAX(100, r.getHeight());
+    [self relayout];
+    _view->setFrame(&_frame);
+    if (_view->isPlatformTypeSupported(kPlatformTypeNSView) == kResultTrue)
+        _view->attached((__bridge void *)_editorHost, kPlatformTypeNSView);
+}
 
 // 언어를 바꾸면 메뉴와 키보드·시퀀서 패널을 새 문구로 다시 만든다 (플러그인 화면은 그대로)
 - (void)pickLanguage:(NSMenuItem *)item
