@@ -25,7 +25,7 @@ using namespace Steinberg;
 // 큰 화면: 원본 레이아웃의 여러 페이지를 한 창에 (TI Revive widelayout). 설정 파일의 layout-wide=on
 static bool VSWideLayout() { return vti::cc::setting("layout-wide") == "on"; }
 
-@interface VSAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, VSNoteSink, VSSequencerDelegate>
+@interface VSAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, VSNoteSink, VSSequencerDelegate, NSComboBoxDelegate>
 - (BOOL)editorWantsWidth:(int)w height:(int)h;
 @end
 
@@ -133,7 +133,9 @@ static NSString *supportDir(void)
     NSButton *_playButton, *_stepInput, *_clearButton;
     NSTextField *_bpmField, *_status;
     NSStepper *_bpmStepper;
-    NSPopUpButton *_stepsPopup, *_channelPopup, *_snapPopup, *_toolPopup;
+    NSComboBox *_stepsBox; // 칸 수: 직접 입력하거나 목록에서
+    NSStepper *_stepsStepper;
+    NSPopUpButton *_channelPopup, *_snapPopup, *_toolPopup;
     NSSlider *_velSlider;
     NSMutableArray<NSArray<NSView *> *> *_groups; // 툴바 줄바꿈 배치 단위
     NSTimer *_timer;
@@ -451,13 +453,23 @@ static NSTextField *makeLabel(NSString *s)
     _bpmStepper.target = self, _bpmStepper.action = @selector(bpmStepped:);
     [self showTempo:_engine.tempo()];
 
-    _stepsPopup = [NSPopUpButton new];
-    _stepsPopup.controlSize = small, _stepsPopup.font = f;
-    for (NSString *s in @[ @"8", @"16", @"32", @"64" ])
-        [_stepsPopup addItemWithTitle:s];
-    [_stepsPopup selectItemWithTitle:[NSString stringWithFormat:@"%d", _pattern.steps]];
-    _stepsPopup.frame = NSMakeRect(0, 0, 56, 22);
-    _stepsPopup.target = self, _stepsPopup.action = @selector(stepsChanged:);
+    // 칸 수 (16분음표 칸, 16 = 1마디): 아무 수나 입력하거나 자주 쓰는 길이를 고른다
+    _stepsBox = [NSComboBox new];
+    _stepsBox.controlSize = small, _stepsBox.font = f;
+    [_stepsBox addItemsWithObjectValues:@[ @"4", @"8", @"12", @"16", @"24", @"32", @"48", @"64", @"96", @"128", @"256" ]];
+    _stepsBox.numberOfVisibleItems = 11;
+    _stepsBox.stringValue = [NSString stringWithFormat:@"%d", _pattern.steps];
+    _stepsBox.frame = NSMakeRect(0, 0, 58, 22);
+    _stepsBox.target = self, _stepsBox.action = @selector(stepsEdited:);
+    _stepsBox.delegate = self;
+    _stepsBox.toolTip = L(@"패턴 길이: 16분음표 칸 수 (16 = 1마디, 1~1024). 입력하고 Return", @"Pattern length in 16th steps (16 = 1 bar, 1–1024). Type and press Return");
+    _stepsStepper = [NSStepper new];
+    _stepsStepper.controlSize = small;
+    _stepsStepper.minValue = 1, _stepsStepper.maxValue = vs::SeqPattern::kMaxSteps, _stepsStepper.increment = 1;
+    _stepsStepper.valueWraps = NO;
+    _stepsStepper.integerValue = _pattern.steps;
+    _stepsStepper.frame = NSMakeRect(0, 0, 15, 22);
+    _stepsStepper.target = self, _stepsStepper.action = @selector(stepsStepped:);
 
     _channelPopup = [NSPopUpButton new];
     _channelPopup.controlSize = small, _channelPopup.font = f;
@@ -511,7 +523,7 @@ static NSTextField *makeLabel(NSString *s)
     _groups = [NSMutableArray array];
     [_groups addObject:@[ _playButton ]];
     [_groups addObject:@[ makeLabel(@"BPM"), _bpmField, _bpmStepper ]];
-    [_groups addObject:@[ makeLabel(L(@"칸", @"Steps")), _stepsPopup ]];
+    [_groups addObject:@[ makeLabel(L(@"칸", @"Steps")), _stepsBox, _stepsStepper ]];
     [_groups addObject:@[ makeLabel(L(@"채널", @"Ch")), _channelPopup ]];
     [_groups addObject:@[ makeLabel(L(@"세기", @"Vel")), _velSlider ]];
     [_groups addObject:@[ makeLabel(L(@"격자", @"Grid")), _snapPopup ]];
@@ -721,9 +733,23 @@ static NSTextField *makeLabel(NSString *s)
     [NSUserDefaults.standardUserDefaults setDouble:s.doubleValue forKey:kDefTempo];
 }
 
-- (void)stepsChanged:(NSPopUpButton *)p
+- (void)stepsEdited:(NSComboBox *)b { [self setSteps:b.intValue]; }
+- (void)stepsStepped:(NSStepper *)s { [self setSteps:(int)s.integerValue]; }
+- (void)comboBoxSelectionDidChange:(NSNotification *)n // 목록에서 고른 값 (stringValue는 아직 이전 값)
 {
-    _pattern.steps = MAX(1, MIN(p.titleOfSelectedItem.intValue, vs::SeqPattern::kMaxSteps));
+    if (n.object == _stepsBox && _stepsBox.indexOfSelectedItem >= 0)
+        [self setSteps:[_stepsBox.objectValueOfSelectedItem intValue]];
+}
+
+// 칸 수를 바꾼다. 줄이면 뒤쪽 노트는 지우지 않고 숨긴다 (다시 늘리면 돌아온다)
+- (void)setSteps:(int)v
+{
+    v = MAX(1, MIN(v, vs::SeqPattern::kMaxSteps));
+    _stepsBox.stringValue = [NSString stringWithFormat:@"%d", v];
+    _stepsStepper.integerValue = v;
+    if (v == _pattern.steps)
+        return;
+    _pattern.steps = v;
     if (_cursorStep >= _pattern.steps)
         _cursorStep = 0, _seqView.cursorStep = 0;
     [_seqView patternReplaced];
@@ -780,15 +806,16 @@ static NSTextField *makeLabel(NSString *s)
     _seqView.needsDisplay = YES;
 }
 
-// 패턴 저장 형식 2: [2, steps, channel, velocity, count(2바이트, 리틀 엔디언)] + 노트마다 [start(2), len(2), pitch, vel]
+// 패턴 저장 형식 3: [3, steps(2바이트), channel, velocity, count(2바이트)] + 노트마다 [start(2), len(2), pitch, vel] (리틀 엔디언)
+// 형식 2: [2, steps, channel, velocity, count(2)] + 노트 (칸 수가 1바이트였다)
 // 형식 1(이전 판): [1, steps, channel, velocity, gate*100] + 64칸 × 128비트. 읽을 때 노트로 바꾼다
 - (void)savePattern
 {
     NSMutableData *m = [NSMutableData data];
     const int count = MAX(0, MIN(_pattern.count, vs::SeqPattern::kMaxNotes));
-    const uint8_t head[6] = {2, (uint8_t)_pattern.steps, (uint8_t)_pattern.channel, _pattern.velocity, (uint8_t)(count & 0xFF),
-                             (uint8_t)(count >> 8)};
-    [m appendBytes:head length:6];
+    const uint8_t head[7] = {3, (uint8_t)(_pattern.steps & 0xFF), (uint8_t)(_pattern.steps >> 8), (uint8_t)_pattern.channel,
+                             _pattern.velocity, (uint8_t)(count & 0xFF), (uint8_t)(count >> 8)};
+    [m appendBytes:head length:7];
     for (int i = 0; i < count; i++) {
         const vs::SeqNote &n = _pattern.notes[(size_t)i];
         const uint8_t b[6] = {(uint8_t)(n.start & 0xFF), (uint8_t)(n.start >> 8), (uint8_t)(n.len & 0xFF), (uint8_t)(n.len >> 8),
@@ -808,13 +835,13 @@ static NSTextField *makeLabel(NSString *s)
     NSData *m = [NSUserDefaults.standardUserDefaults dataForKey:kDefPattern];
     const uint8_t *p = (const uint8_t *)m.bytes;
     const int TPS = vs::SeqPattern::kTicksPerStep;
-    if (m.length == 5 + 16 * vs::SeqPattern::kMaxSteps && p[0] == 1) {
-        _pattern.steps = MAX(1, MIN((int)p[1], vs::SeqPattern::kMaxSteps));
+    if (m.length == 5 + 16 * 64 && p[0] == 1) { // 형식 1은 64칸 고정
+        _pattern.steps = MAX(1, MIN((int)p[1], 64));
         _pattern.channel = p[2] & 15;
         _pattern.velocity = MAX(1, MIN((int)p[3], 127));
         const int len = MAX(1, (int)lround(MAX(5, MIN((int)p[4], 98)) / 100.0 * TPS)); // 예전 gate 비율
         _pattern.count = 0;
-        for (int s = 0; s < vs::SeqPattern::kMaxSteps; s++)
+        for (int s = 0; s < 64; s++)
             for (int n = 0; n < 128; n++)
                 if ((p[5 + s * 16 + n / 8] >> (n % 8)) & 1 && _pattern.count < vs::SeqPattern::kMaxNotes) {
                     vs::SeqNote &x = _pattern.notes[(size_t)_pattern.count++];
@@ -822,17 +849,23 @@ static NSTextField *makeLabel(NSString *s)
                 }
         return;
     }
-    if (m.length < 6 || p[0] != 2)
+    if (m.length < 6 || (p[0] != 2 && p[0] != 3))
         return;
-    const int count = MIN(p[4] | (p[5] << 8), vs::SeqPattern::kMaxNotes);
-    if (m.length < 6 + (NSUInteger)count * 6)
+    const bool v3 = p[0] == 3;
+    const NSUInteger hl = v3 ? 7 : 6; // 머리 길이
+    if (m.length < hl)
         return;
-    _pattern.steps = MAX(1, MIN((int)p[1], vs::SeqPattern::kMaxSteps));
-    _pattern.channel = p[2] & 15;
-    _pattern.velocity = MAX(1, MIN((int)p[3], 127));
+    const int steps = v3 ? (p[1] | (p[2] << 8)) : p[1];
+    const uint8_t *q = p + (v3 ? 3 : 2); // channel부터
+    const int count = MIN(q[2] | (q[3] << 8), vs::SeqPattern::kMaxNotes);
+    if (m.length < hl + (NSUInteger)count * 6)
+        return;
+    _pattern.steps = MAX(1, MIN(steps, vs::SeqPattern::kMaxSteps));
+    _pattern.channel = q[0] & 15;
+    _pattern.velocity = MAX(1, MIN((int)q[1], 127));
     _pattern.count = 0;
     for (int i = 0; i < count; i++) {
-        const uint8_t *b = p + 6 + i * 6;
+        const uint8_t *b = p + hl + i * 6;
         vs::SeqNote n;
         n.start = (uint16_t)(b[0] | (b[1] << 8)), n.len = (uint16_t)(b[2] | (b[3] << 8));
         n.pitch = b[4] & 127, n.vel = (uint8_t)MAX(1, MIN((int)b[5], 127));

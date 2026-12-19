@@ -24,7 +24,7 @@ struct SeqNote {
 };
 
 struct SeqPattern {
-    static constexpr int kMaxSteps = 64;
+    static constexpr int kMaxSteps = 1024;   // 64마디 (16분음표 칸; 틱은 16비트라 1024 × 24까지 들어간다)
     static constexpr int kTicksPerStep = 24; // 16분음표 = 24틱: 32분, 64분, 셋잇단까지 나뉜다
     static constexpr int kMaxNotes = 1024;
     int steps = 16;
