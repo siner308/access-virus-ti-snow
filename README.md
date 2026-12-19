@@ -63,6 +63,8 @@ scripts/build.sh
 
 결과물은 `build/app/Virus Standalone.app`입니다. 서브모듈(TI Revive, VST3 SDK 일부)은 스크립트가 받습니다.
 
+앱 아이콘: gitignore된 `local/AppIcon.icns`가 있으면(또는 `APP_ICON=<.icns 경로>`) 빌드에 넣습니다. 레포에는 아이콘이 없고, `scripts/release.sh`는 아이콘 없이 빌드합니다. 개인용으로 Access 로고 아이콘을 쓰려면 직접 `local/AppIcon.icns`를 만들어 두세요.
+
 배포용(Developer ID 서명, Apple 공증, zip)은 `scripts/release.sh`로 만듭니다. 필요한 인증서와 공증 자격증명은 스크립트 첫머리에 적어 두었습니다.
 
 서명: 키체인에 "Apple Development" 인증서가 있으면 그것으로, 없으면 ad-hoc으로 서명합니다(`CODESIGN_IDENTITY`로 직접 지정 가능). ad-hoc은 빌드할 때마다 서명이 바뀌어 macOS가 마이크 권한을 다시 묻습니다.

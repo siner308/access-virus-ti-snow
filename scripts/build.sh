@@ -29,7 +29,10 @@ MAP=()
 case "$ROOT" in *" "*) ;; *)
     for l in C CXX OBJC OBJCXX; do MAP+=("-DCMAKE_${l}_FLAGS=-ffile-prefix-map=$ROOT=."); done ;;
 esac
+# 앱 아이콘: APP_ICON(.icns 경로)이나 gitignore된 local/AppIcon.icns가 있으면 넣는다. 레포와 배포판에는 아이콘이 없다
+ICON="${APP_ICON-$ROOT/local/AppIcon.icns}"
+[ -n "$ICON" ] && [ -f "$ICON" ] || ICON=""
 cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="${ARCH:-$(uname -m)}" \
-    -DCMAKE_OSX_SYSROOT="$SDK" -DVS_CODESIGN_IDENTITY="$IDENTITY" "${MAP[@]}"
+    -DCMAKE_OSX_SYSROOT="$SDK" -DVS_CODESIGN_IDENTITY="$IDENTITY" -DVS_APP_ICON="$ICON" "${MAP[@]}"
 cmake --build "$BUILD" --target VirusStandalone
 echo "built: $BUILD/Virus Standalone.app"

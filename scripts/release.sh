@@ -21,8 +21,13 @@ if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; the
 fi
 # 빌드는 ad-hoc 서명으로 하고 아래에서 안쪽부터 Developer ID로 다시 서명한다
 mkdir -p "$OUT"
-BUILD_DIR="$OUT/build" CODESIGN_IDENTITY=- "$ROOT/scripts/build.sh"
+# 배포판에는 개인용 아이콘(local/AppIcon.icns)을 넣지 않는다
+BUILD_DIR="$OUT/build" CODESIGN_IDENTITY=- APP_ICON= "$ROOT/scripts/build.sh"
 APP="$OUT/build/Virus Standalone.app"
+if [ -e "$APP/Contents/Resources/AppIcon.icns" ]; then
+    echo "release: 배포판에 개인용 아이콘이 들어 있습니다" >&2
+    exit 1
+fi
 VER=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
 ARCHS=$(lipo -archs "$APP/Contents/MacOS/Virus Standalone" | tr ' ' '+')
 sign() { codesign --force --timestamp --options runtime --sign "$ID" "$@"; }
