@@ -12,10 +12,80 @@ index 09b8b4cd..d63cb013 100644
  target_include_directories(vticore PUBLIC src ${CMAKE_CURRENT_SOURCE_DIR}/../src/broker)
  find_package(Threads REQUIRED)
 diff --git a/native/plugin/source/viruseditor.cpp b/native/plugin/source/viruseditor.cpp
-index 705cee8b..c84cbc8b 100644
+index 705cee8b..a89d052d 100644
 --- a/native/plugin/source/viruseditor.cpp
 +++ b/native/plugin/source/viruseditor.cpp
-@@ -1323,6 +1323,8 @@ public:
+@@ -669,7 +669,8 @@ public:
+     // `dark`: that editor shows the Modern skin (per editor: two instances may show different looks)
+     static void open(CFrame *frame, const CRect &area, double content_scale, double editor_zoom, bool dark,
+                      std::vector<vti::PopupItem> items, int checked, int per_column, CPoint at,
+-                     std::function<void(const std::vector<int> &)> chosen, bool inline_only = false)
++                     std::function<void(const std::vector<int> &)> chosen, bool inline_only = false,
++                     std::function<void(const std::vector<int> &)> hovered = {})
+     {
+         if (!frame || items.empty())
+             return;
+@@ -702,6 +703,7 @@ public:
+         menus.open_at(ax, ay);
+         auto *v = new PopupView(area, std::move(menus), chosen, font);
+         v->dark_ = dark;
++        v->hovered_ = hovered;
+         if (windowed) {
+             v->host_ = PopupHost::of(frame);
+             v->screen_ = scr;
+@@ -720,7 +722,7 @@ public:
+             v->done_ = true;
+             frame->endModalViewSession(v->session_);
+             open(frame, area, content_scale, editor_zoom, dark, std::move(saved), checked, per_column, at,
+-                 std::move(chosen), true);
++                 std::move(chosen), true, std::move(hovered));
+         }
+     }
+     // the editor closes: its menu windows and timer go (an open menu's view goes with the frame)
+@@ -980,8 +982,24 @@ private:
+                 s.view->invalidRect(CRect(x0 - s.at.x, y0 - s.at.y, x1 - s.at.x, y1 - s.at.y));
+         }
+     }
++    // virus-standalone: the highlighted entry's path (from the root to the deepest highlighted menu) to `hovered_`
++    // when it changed (the editor's guide explains that choice); empty when nothing is highlighted
++    void report_hover()
++    {
++        if (!hovered_ || done_)
++            return;
++        std::vector<int> path;
++        for (int l = 0; l < menus_.levels() && menus_.level(l).hot >= 0; l++)
++            path.push_back(menus_.level(l).hot);
++        if (path != hovered_path_) {
++            hovered_path_ = path;
++            auto cb = hovered_;
++            cb(path);
++        }
++    }
+     void apply_dirty(const std::vector<vti::PopupMenu::Rect> &dirty)
+     {
++        report_hover();
+         if (dirty.empty())
+             return;
+         if (windowed())
+@@ -1005,6 +1023,8 @@ private:
+         if (done_)
+             return;
+         done_ = true;
++        if (hovered_ && !hovered_path_.empty()) // the guide stops explaining a menu entry
++            hovered_(std::vector<int>{});
+         release_windows();
+         auto chosen = chosen_; // this view may be gone below
+         CFrame *frame = getFrame();
+@@ -1022,6 +1042,8 @@ private:
+ 
+     vti::PopupCascade menus_;
+     std::function<void(const std::vector<int> &)> chosen_;
++    std::function<void(const std::vector<int> &)> hovered_; // virus-standalone, see report_hover
++    std::vector<int> hovered_path_;
+     SharedPointer<CFontDesc> font_;
+     ModalViewSessionID session_ = 0;
+     bool in_session_ = false, done_ = false, armed_ = false;
+@@ -1323,6 +1345,8 @@ public:
          if (school_ && !school_float_ && school_box().window.has((int)p.x, (int)p.y))
              return; // the controls under Sound School's window are hidden: their names stay off the display
          lcd_hover(p);
@@ -24,7 +94,7 @@ index 705cee8b..c84cbc8b 100644
          if (!help_)
              return;
          if (env_debug())
-@@ -1532,6 +1534,10 @@ public:
+@@ -1532,6 +1556,10 @@ public:
          }
          if (r.right > plugin_->layout().width - vti::kGripSize && r.bottom > plugin_->layout().height - vti::kGripSize)
              draw_grip(ctx);
@@ -35,7 +105,7 @@ index 705cee8b..c84cbc8b 100644
          if (help_)
              draw_help(ctx);
          if (school_) { // the step's controls framed in the editor; the panel here only without a window of its own
-@@ -3493,6 +3499,98 @@ private:
+@@ -3493,6 +3521,203 @@ private:
              invalid();
          }
      }
@@ -50,6 +120,18 @@ index 705cee8b..c84cbc8b 100644
 +    void guide_hover(const CPoint &p)
 +    {
 +        Hit h = renderer_.help_hit_test((int)p.x, (int)p.y);
++        if (h.element && h.element->type == "PatchBrowser") { // a stored patch: its summary (virus-standalone)
++            const int prog = EditorRenderer::browser_entry(h, (int)p.x, (int)p.y);
++            const int bank = plugin_->ui_value(h.element->get("Parameter"), -1);
++            if (prog >= 0 && (h.element != guide_hit_.element || prog != guide_prog_ || bank != guide_bank_)) {
++                guide_hit_ = h;
++                guide_prog_ = prog, guide_bank_ = bank;
++                guide_patch_ = patch_summary(bank, prog);
++                invalidRect(guide_rect());
++            }
++            return;
++        }
++        guide_prog_ = -1;
 +        HelpText t;
 +        if (!(h.element && help_for(help_key(*h.element), t)))
 +            return; // the last note stays while the mouse crosses empty space
@@ -95,6 +177,104 @@ index 705cee8b..c84cbc8b 100644
 +            r += "\n" + help_ui("soft knob meaning", "The name usually means") + " - " + m.title + ": " + m.text;
 +        return r + "\n\n"; // the control's own note follows (what it is in general)
 +    }
++    // virus-standalone: a value as the LCD shows it, with its explanation's title when the help file has one
++    // ("HyperSaw (톱니파 여러 겹)")
++    std::string value_title(const std::string &param, int v)
++    {
++        const std::string text = renderer_.value_text(param, v);
++        const Parameter *p = plugin_->conditions().find(param);
++        HelpText m;
++        return p && value_help(p->valuelist, text, m) ? m.title : text;
++    }
++    // what a stored patch is made of, from its data in the bank cache: categories, oscillators, filters, arpeggiator,
++    // soft knobs (virus-standalone; the browser shows only names)
++    HelpText patch_summary(int bank, int prog)
++    {
++        HelpText t;
++        t.title = plugin_->bank_patch(bank, prog);
++        while (!t.title.empty() && t.title.back() == ' ')
++            t.title.pop_back();
++        auto v = plugin_->bank_patch_values(bank, prog);
++        std::string r;
++        auto line = [&r](const std::string &label, const std::string &value) {
++            if (!value.empty())
++                r += label + ": " + value + "\n";
++        };
++        if (!v.empty()) {
++            std::string cats;
++            for (const char *c : {"Categories/Category 1", "Categories/Category 2"})
++                if (auto it = v.find(c); it != v.end() && it->second > 0)
++                    cats += (cats.empty() ? "" : ", ") + value_title(c, it->second);
++            line(help_ui("patch category", "Category"), cats);
++            for (int o = 1; o <= 2; o++) {
++                const std::string k = "Oscillator " + std::to_string(o) + "/Mode";
++                if (auto it = v.find(k); it != v.end())
++                    line(help_ui_fill("patch osc", "Oscillator %s", std::to_string(o)), value_title(k, it->second));
++            }
++            std::string filt;
++            for (int f = 1; f <= 2; f++) {
++                const std::string k = "Filter " + std::to_string(f) + "/Mode";
++                if (auto it = v.find(k); it != v.end())
++                    filt += (filt.empty() ? "" : " + ") + value_title(k, it->second);
++            }
++            if (auto it = v.find("Filters/Routing"); it != v.end())
++                filt += " (" + value_title("Filters/Routing", it->second) + ")";
++            line(help_ui("patch filter", "Filters"), filt);
++            if (auto it = v.find("Arpeggiator/Mode"); it != v.end() && it->second > 0)
++                line(help_ui("patch arp", "Arpeggiator"), value_title("Arpeggiator/Mode", it->second));
++            std::string knobs;
++            for (int k = 1; k <= 3; k++) {
++                const std::string n = "Soft Knobs/Name " + std::to_string(k);
++                if (auto it = v.find(n); it != v.end())
++                    knobs += (knobs.empty() ? "" : " · ") + renderer_.value_text(n, it->second);
++            }
++            line(help_ui("patch knobs", "Soft knobs"), knobs);
++        }
++        t.text = r + (r.empty() ? "" : "\n") +
++                 help_ui("patch hint", "Click selects, a double click loads it into the current part.");
++        return t;
++    }
++    // what the guide shows: the menu entry under the mouse while a menu is open, a stored patch in the browser, or the
++    // control under the mouse with its current value
++    HelpText guide_content()
++    {
++        HelpText t;
++        if (menu_hint_on_) {
++            HelpText m;
++            if (value_help(menu_hint_list_, menu_hint_entry_, m))
++                return {m.title, m.text};
++            return {menu_hint_entry_, help_ui("no option help", "")};
++        }
++        if (guide_hit_.element && guide_hit_.element->type == "PatchBrowser" && guide_prog_ >= 0)
++            return guide_patch_;
++        if (!(guide_hit_.element && help_for(help_key(*guide_hit_.element), t))) {
++            if (!help_for("VirusControl/Guide Hint", t))
++                t = {help_ui("guide", "Guide"), help_ui("guide hint", "Point at a control: what it does shows here.")};
++            return t;
++        }
++        t.text = soft_knob_lines(guide_hit_) + t.text;
++        // the current choice of a menu control, explained ("Filter 1 Mode: Low Pass - ...")
++        const std::string &param = guide_hit_.element->get("Parameter");
++        if (const Parameter *p = plugin_->conditions().find(param); p && !p->valuelist.empty()) {
++            const std::string text = renderer_.value_text(param, plugin_->ui_value(param, guide_hit_.part));
++            HelpText m;
++            if (value_help(p->valuelist, text, m))
++                t.text += "\n\n" + help_ui("current value", "Now") + ": " + m.title + "\n" + m.text;
++        }
++        return t;
++    }
++    // a menu entry is highlighted (or none: empty list): the guide explains it while the menu is open
++    void set_menu_hint(const std::string &list, const std::string &entry)
++    {
++        menu_hint_on_ = !entry.empty();
++        menu_hint_list_ = list, menu_hint_entry_ = entry;
++        if (plugin_->wide_layout())
++            invalidRect(guide_rect());
++    }
++    bool menu_hint_on_ = false;
++    std::string menu_hint_list_, menu_hint_entry_;
++    int guide_prog_ = -1, guide_bank_ = -1;
++    HelpText guide_patch_;
 +    void draw_guide(CDrawContext *ctx)
 +    {
 +        const HelpLook look = help_look();
@@ -108,12 +288,7 @@ index 705cee8b..c84cbc8b 100644
 +        SharedPointer<CFontDesc> bold = page_font(kNormalFontSmall, false);
 +        bold->setStyle(kBoldFace);
 +        const double pad = 9, lh = 15, w = box.getWidth() - 2 * pad;
-+        HelpText t;
-+        if (!(guide_hit_.element && help_for(help_key(*guide_hit_.element), t)) &&
-+            !help_for("VirusControl/Guide Hint", t))
-+            t = {help_ui("guide", "Guide"), help_ui("guide hint", "Point at a control: what it does shows here.")};
-+        else
-+            t.text = soft_knob_lines(guide_hit_) + t.text;
++        HelpText t = guide_content();
 +        double y = box.top + pad + 2;
 +        ctx->setFont(bold);
 +        ctx->setFontColor(look.title);
@@ -134,7 +309,7 @@ index 705cee8b..c84cbc8b 100644
      // the note of a control: its parameter's, the filter and envelope displays their own (they share the parameter
      // with the knob around them)
      static std::string help_key(const Element &e)
-@@ -3527,7 +3625,11 @@ private:
+@@ -3527,7 +3752,11 @@ private:
          for (char ch : text) {
              if (ch == ' ')
                  flush_word();
@@ -147,7 +322,7 @@ index 705cee8b..c84cbc8b 100644
                  word += ch;
          }
          flush_word();
-@@ -3580,7 +3682,8 @@ private:
+@@ -3580,7 +3809,8 @@ private:
          SharedPointer<CFontDesc> bold = page_font(kNormalFontSmall, canvas_.modern);
          bold->setStyle(kBoldFace);
          ctx->setFont(font);
@@ -157,7 +332,7 @@ index 705cee8b..c84cbc8b 100644
          double hw = ctx->getStringWidth(hint) + 12;
          double hx = q.empty() ? view.right - hw - 4 : std::min<double>(view.right - hw - 4, q[0][0] + q[0][2] - hw);
          double hy = q.empty() ? view.bottom - 40 : q[0][1] - 20;
-@@ -3599,7 +3702,8 @@ private:
+@@ -3599,7 +3829,8 @@ private:
                      left = cr;
              }
              left += 8;
@@ -167,7 +342,7 @@ index 705cee8b..c84cbc8b 100644
              const double w2 = std::max(ctx->getStringWidth(one.c_str()), ctx->getStringWidth(two.c_str())) + 16;
              if (hw <= right - left)
                  hx = right - hw, hy = top + (q[0][3] - 18) / 2.0, lh = 18;
-@@ -3641,6 +3745,7 @@ private:
+@@ -3641,6 +3872,7 @@ private:
          HelpText t;
          if (!n.element || !help_for(help_key(*n.element), t))
              return;
@@ -175,7 +350,7 @@ index 705cee8b..c84cbc8b 100644
          const HelpLook look = help_look();
          const CRect view(0, 0, getViewSize().getWidth(), getViewSize().getHeight());
          const Element &e = *n.element;
-@@ -3655,7 +3760,8 @@ private:
+@@ -3655,7 +3887,8 @@ private:
          if (n.inactive) { // why it is greyed out now: the condition of the page that shows it, or the parameters
                            // its own condition tests
              std::string why = n.disabled ? inactive_reason(n.why) : depends_reason(n.depends);
@@ -185,7 +360,80 @@ index 705cee8b..c84cbc8b 100644
                                  w - 2 * pad))
                  lines.push_back(l);
          }
-@@ -4781,6 +4887,7 @@ bool PLUGIN_API VirusEditor::open(void *parent, const PlatformType &platformType
+@@ -3939,26 +4172,41 @@ private:
+             items.push_back({"All", true});
+         int cur = plugin_->ui_value("Repository Actions/Category Filter", -1);
+         const int per_column = EditorRenderer::menu_items_per_column(items.size());
+-        show_list(std::move(items), cur, per_column, where, [this](int i) {
+-            plugin_->ui_set("Repository Actions/Category Filter", -1, i);
+-            invalid();
+-        });
++        show_list(
++            std::move(items), cur, per_column, where,
++            [this](int i) {
++                plugin_->ui_set("Repository Actions/Category Filter", -1, i);
++                invalid();
++            },
++            "Val Name Categories");
+     }
+ 
+     // our popup (PopupView) at the editor point `where`; `chosen` gets the entry's path (one index
+     // for a list without submenus)
+     void show_popup(std::vector<vti::PopupItem> items, int checked, int per_column, const CPoint &where,
+-                    std::function<void(const std::vector<int> &)> chosen)
++                    std::function<void(const std::vector<int> &)> chosen,
++                    std::function<void(const std::vector<int> &)> hovered = {})
+     {
+         CRect area = getViewSize();
+         PopupView::open(getFrame(), area, editor_->content_scale(), editor_->user_zoom(), canvas_.modern,
+-                        std::move(items), checked, per_column, where, std::move(chosen));
++                        std::move(items), checked, per_column, where, std::move(chosen), false, std::move(hovered));
+     }
++    // `list`: the value list the entries come from; the guide explains the highlighted one (virus-standalone)
+     void show_list(std::vector<vti::PopupItem> items, int checked, int per_column, const CPoint &where,
+-                   std::function<void(int)> chosen)
+-    {
++                   std::function<void(int)> chosen, const std::string &list = {})
++    {
++        std::function<void(const std::vector<int> &)> hovered;
++        if (!list.empty() && plugin_->wide_layout()) {
++            std::vector<std::string> texts;
++            for (auto &it : items)
++                texts.push_back(it.text);
++            hovered = [this, list, texts](const std::vector<int> &path) {
++                const bool ok = path.size() == 1 && path[0] >= 0 && path[0] < (int)texts.size();
++                set_menu_hint(list, ok ? texts[(size_t)path[0]] : std::string());
++            };
++        }
+         show_popup(std::move(items), checked, per_column, where,
+-                   [chosen](const std::vector<int> &path) { chosen(path.front()); });
++                   [chosen](const std::vector<int> &path) { chosen(path.front()); }, std::move(hovered));
+     }
+ 
+     void edit_search(const Hit &h)
+@@ -4148,12 +4396,15 @@ private:
+         }
+         int part = h.part;
+         const int per_column = EditorRenderer::menu_items_per_column(values.size()); // 4 x 25 wavetables
+-        show_list(std::move(items), index, per_column, where, [this, param, part, values](int r) {
+-            if (r >= 0 && r < (int)values.size()) {
+-                plugin_->ui_set(param, part, values[r]);
+-                invalid();
+-            }
+-        });
++        show_list(
++            std::move(items), index, per_column, where,
++            [this, param, part, values](int r) {
++                if (r >= 0 && r < (int)values.size()) {
++                    plugin_->ui_set(param, part, values[r]);
++                    invalid();
++                }
++            },
++            p->valuelist);
+     }
+ 
+     VirusPlugin *plugin_;
+@@ -4781,6 +5032,7 @@ bool PLUGIN_API VirusEditor::open(void *parent, const PlatformType &platformType
      // the skin as saved now: another instance's Options window may have changed it since this one loaded, and
      // its window would keep the old look until the project is reopened (UI thread; the layout is built once)
      plugin_->set_modern_skin(vti::cc::skin_modern());
@@ -194,7 +442,7 @@ index 705cee8b..c84cbc8b 100644
      frame = new CFrame(size, this);
      // VSTGUI's own text field (Linux) marks selected text in the frame's focus colour, red by default: a light blue
 diff --git a/native/plugin/source/virusplugin.cpp b/native/plugin/source/virusplugin.cpp
-index 66aec8bd..cc77d80d 100644
+index 66aec8bd..99d14121 100644
 --- a/native/plugin/source/virusplugin.cpp
 +++ b/native/plugin/source/virusplugin.cpp
 @@ -2131,6 +2131,15 @@ void VirusPlugin::set_modern_skin(bool on)
@@ -213,8 +461,34 @@ index 66aec8bd..cc77d80d 100644
  bool VirusPlugin::has_history() const
  {
      std::error_code ec;
+@@ -4508,6 +4517,25 @@ std::string VirusPlugin::bank_patch(int bank, int program)
+     // (library banks hold fewer than 128 patches: the rest of the browser stays empty)
+ }
+ 
++std::map<std::string, int> VirusPlugin::bank_patch_values(int bank, int program)
++{
++    std::map<std::string, int> v;
++    std::vector<uint8_t> d;
++    {
++        std::lock_guard<std::mutex> lk(banks_mu_);
++        auto b = banks_.find(bank);
++        if (b == banks_.end() || program < 0 || program >= (int)b->second.size())
++            return v;
++        d = b->second[program];
++    }
++    if (d.size() != 524 || !single_template_)
++        return v;
++    std::string err;
++    if (!dev_.decode_dump(*single_template_, d, v, err))
++        v.clear();
++    return v;
++}
++
+ bool VirusPlugin::load_patch(int bank, int program, int part)
+ {
+     std::vector<uint8_t> d;
 diff --git a/native/plugin/source/virusplugin.h b/native/plugin/source/virusplugin.h
-index c7a4423a..dcf5b725 100644
+index c7a4423a..9947adc1 100644
 --- a/native/plugin/source/virusplugin.h
 +++ b/native/plugin/source/virusplugin.h
 @@ -10,6 +10,7 @@
@@ -237,7 +511,17 @@ index c7a4423a..dcf5b725 100644
      bool modern_skin() const { return modern_skin_; } // the editor's look; the UI thread switches it (Settings page)
      // the Settings page: the other skin for the next editor view (the caller rebuilds its view); not saved here
      void set_modern_skin(bool on);
-@@ -824,6 +828,8 @@ private:
+@@ -528,6 +532,9 @@ public:
+     void hover(const std::string &path, int part); // the control under the mouse on the LCD ("" = none, E353)
+     std::string patch_name(int part);
+     std::string bank_patch(int bank, int program); // stored patch name from the bank cache (RAM A..D)
++    // virus-standalone: a stored patch of the bank cache decoded into parameter values (the guide's patch summary);
++    // empty when there is none
++    std::map<std::string, int> bank_patch_values(int bank, int program);
+     bool load_patch(int bank, int program, int part); // a stored patch into a part's edit buffer (and the state)
+     // the same, chosen in the editor (LOAD menu, browser): remembered for "Revert to" / "Recently Used" (E220)
+     bool load_patch_remembered(int bank, int program, int part);
+@@ -824,6 +831,8 @@ private:
      EditorLayout layout_;        // the original's, never changed after load (the worker reads its frame_parameter)
      EditorLayout modern_layout_; // layout_ with the Modern skin's patches, built when first shown
      bool modern_skin_ = false;   // load and the UI thread only
@@ -247,7 +531,7 @@ index c7a4423a..dcf5b725 100644
      bool osc_waves_read_ = false;
      std::unique_ptr<Conditions> cond_;
 diff --git a/native/src/editor/helptext.cpp b/native/src/editor/helptext.cpp
-index e5373e14..d1224bb6 100644
+index e5373e14..16649ac6 100644
 --- a/native/src/editor/helptext.cpp
 +++ b/native/src/editor/helptext.cpp
 @@ -4,6 +4,8 @@
@@ -332,7 +616,7 @@ index e5373e14..d1224bb6 100644
      const auto &idx = index();
      auto it = idx.find(param);
      if (it == idx.end())
-@@ -557,20 +621,34 @@ std::string inactive_reason(const std::string &condition)
+@@ -557,20 +621,89 @@ std::string inactive_reason(const std::string &condition)
          for (size_t p; (p = r.find(from)) != std::string::npos;)
              r.replace(p, from.size(), to);
      };
@@ -348,6 +632,61 @@ index e5373e14..d1224bb6 100644
 +    const auto &ov = overlay();
 +    auto it = ov.find("UI/" + key);
 +    return it == ov.end() ? fallback : it->second.text;
++}
++
++// "Value/<value list>/<entry>" in the overlay: the entry's spaces trimmed and runs collapsed, then each run of
++// digits as '#' ("Wave 17" -> "Wave #", "LFO 1 bipolar" -> "LFO # bipolar")
++bool value_help(const std::string &valuelist, const std::string &entry, HelpText &out)
++{
++    const auto &ov = overlay();
++    if (ov.empty())
++        return false;
++    auto squeeze = [](const std::string &t) {
++        std::string r;
++        for (char c : t)
++            if (c == ' ' || c == '\t') {
++                if (!r.empty() && r.back() != ' ')
++                    r += ' ';
++            } else
++                r += c;
++        while (!r.empty() && r.back() == ' ')
++            r.pop_back();
++        return r;
++    };
++    const std::string list = squeeze(valuelist), text = squeeze(entry);
++    if (text.empty())
++        return false;
++    std::string hashed;
++    for (size_t i = 0; i < text.size(); i++)
++        if (text[i] >= '0' && text[i] <= '9') {
++            if (hashed.empty() || hashed.back() != '#')
++                hashed += '#';
++        } else
++            hashed += text[i];
++    for (const std::string *t : {&text, (const std::string *)&hashed}) {
++        auto it = ov.find("Value/" + list + "/" + *t);
++        if (it != ov.end()) {
++            out = it->second;
++            if (out.title.empty())
++                out.title = text;
++            if (t == &hashed) { // the entry's own numbers into the title's '#' ("Filter # Cutoff" -> "Filter 1 Cutoff")
++                std::vector<std::string> nums;
++                for (size_t i = 0; i < text.size(); i++)
++                    if (text[i] >= '0' && text[i] <= '9') {
++                        if (i == 0 || text[i - 1] < '0' || text[i - 1] > '9')
++                            nums.emplace_back();
++                        nums.back() += text[i];
++                    }
++                size_t n = 0;
++                for (size_t p = 0; n < nums.size() && (p = out.title.find('#', p)) != std::string::npos; n++) {
++                    out.title.replace(p, 1, nums[n]);
++                    p += nums[n].size();
++                }
++            }
++            return true;
++        }
++    }
++    return false;
 +}
 +
 +std::string help_ui_fill(const std::string &key, const std::string &fallback, const std::string &value)
@@ -372,10 +711,10 @@ index e5373e14..d1224bb6 100644
  
  int help_count() { return (int)index().size(); }
 diff --git a/native/src/editor/helptext.h b/native/src/editor/helptext.h
-index a5335d5f..17ca7a2b 100644
+index a5335d5f..77e5d0dd 100644
 --- a/native/src/editor/helptext.h
 +++ b/native/src/editor/helptext.h
-@@ -21,6 +21,11 @@ std::string inactive_reason(const std::string &condition);
+@@ -21,6 +21,15 @@ std::string inactive_reason(const std::string &condition);
  // a control greyed by its parameter's own condition: "depends on Input Mode" from the parameters it tests
  std::string depends_reason(const std::vector<std::string> &params);
  
@@ -383,6 +722,10 @@ index a5335d5f..17ca7a2b 100644
 +// _fill puts `value` where the line has %s
 +std::string help_ui(const std::string &key, const std::string &fallback);
 +std::string help_ui_fill(const std::string &key, const std::string &fallback, const std::string &value);
++
++// an entry of a value list (a menu choice such as "HyperSaw" in "Val Name Oscillator 12 Mode"): its explanation from
++// the VTI_HELP_TEXT file ("Value/<list>/<entry>", digits may be written '#'), virus-standalone; false if none
++bool value_help(const std::string &valuelist, const std::string &entry, HelpText &out);
 +
  // how many parameter keys have a text (tests)
  int help_count();
