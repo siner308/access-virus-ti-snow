@@ -12,7 +12,7 @@ index 09b8b4cd..d63cb013 100644
  target_include_directories(vticore PUBLIC src ${CMAKE_CURRENT_SOURCE_DIR}/../src/broker)
  find_package(Threads REQUIRED)
 diff --git a/native/plugin/source/viruseditor.cpp b/native/plugin/source/viruseditor.cpp
-index 705cee8b..68c1e0cd 100644
+index 705cee8b..c84cbc8b 100644
 --- a/native/plugin/source/viruseditor.cpp
 +++ b/native/plugin/source/viruseditor.cpp
 @@ -1323,6 +1323,8 @@ public:
@@ -35,7 +35,7 @@ index 705cee8b..68c1e0cd 100644
          if (help_)
              draw_help(ctx);
          if (school_) { // the step's controls framed in the editor; the panel here only without a window of its own
-@@ -3493,6 +3499,71 @@ private:
+@@ -3493,6 +3499,98 @@ private:
              invalid();
          }
      }
@@ -70,6 +70,31 @@ index 705cee8b..68c1e0cd 100644
 +                ctx->drawRect(CRect(g.left, g.bottom - 1, g.right, g.bottom), kDrawFilled);
 +            }
 +    }
++    // virus-standalone: a soft knob's note says what its name usually means and what it really moves in this
++    // patch (the name is a label of the patch's author; the destination makes the sound): lines after the note
++    std::string soft_knob_lines(const Hit &h)
++    {
++        if (!h.element)
++            return {};
++        const std::string &param = h.element->get("Parameter");
++        int n = 0;
++        for (const char *pre : {"Soft Knobs/Name ", "Soft Knobs/Destination ", "Softknobs/Softknob "})
++            if (param.rfind(pre, 0) == 0 && param.size() == strlen(pre) + 1 && param.back() >= '1' && param.back() <= '3')
++                n = param.back() - '0';
++        if (!n)
++            return {};
++        const std::string num(1, (char)('0' + n));
++        const std::string name_p = "Soft Knobs/Name " + num, dest_p = "Soft Knobs/Destination " + num;
++        const std::string name = renderer_.value_text(name_p, plugin_->ui_value(name_p, h.part));
++        const std::string dest = renderer_.value_text(dest_p, plugin_->ui_value(dest_p, h.part));
++        std::string r = help_ui_fill("soft knob now", "In this patch: knob %s", num) + "\n" +
++                        help_ui("soft knob name", "Name") + ": " + name + "\n" + help_ui("soft knob dest", "Moves") + ": " +
++                        dest;
++        HelpText m;
++        if (help_for("Soft Knob Names/" + name, m))
++            r += "\n" + help_ui("soft knob meaning", "The name usually means") + " - " + m.title + ": " + m.text;
++        return r + "\n\n"; // the control's own note follows (what it is in general)
++    }
 +    void draw_guide(CDrawContext *ctx)
 +    {
 +        const HelpLook look = help_look();
@@ -87,6 +112,8 @@ index 705cee8b..68c1e0cd 100644
 +        if (!(guide_hit_.element && help_for(help_key(*guide_hit_.element), t)) &&
 +            !help_for("VirusControl/Guide Hint", t))
 +            t = {help_ui("guide", "Guide"), help_ui("guide hint", "Point at a control: what it does shows here.")};
++        else
++            t.text = soft_knob_lines(guide_hit_) + t.text;
 +        double y = box.top + pad + 2;
 +        ctx->setFont(bold);
 +        ctx->setFontColor(look.title);
@@ -107,7 +134,7 @@ index 705cee8b..68c1e0cd 100644
      // the note of a control: its parameter's, the filter and envelope displays their own (they share the parameter
      // with the knob around them)
      static std::string help_key(const Element &e)
-@@ -3527,7 +3598,11 @@ private:
+@@ -3527,7 +3625,11 @@ private:
          for (char ch : text) {
              if (ch == ' ')
                  flush_word();
@@ -120,7 +147,7 @@ index 705cee8b..68c1e0cd 100644
                  word += ch;
          }
          flush_word();
-@@ -3580,7 +3655,8 @@ private:
+@@ -3580,7 +3682,8 @@ private:
          SharedPointer<CFontDesc> bold = page_font(kNormalFontSmall, canvas_.modern);
          bold->setStyle(kBoldFace);
          ctx->setFont(font);
@@ -130,7 +157,7 @@ index 705cee8b..68c1e0cd 100644
          double hw = ctx->getStringWidth(hint) + 12;
          double hx = q.empty() ? view.right - hw - 4 : std::min<double>(view.right - hw - 4, q[0][0] + q[0][2] - hw);
          double hy = q.empty() ? view.bottom - 40 : q[0][1] - 20;
-@@ -3599,7 +3675,8 @@ private:
+@@ -3599,7 +3702,8 @@ private:
                      left = cr;
              }
              left += 8;
@@ -140,7 +167,15 @@ index 705cee8b..68c1e0cd 100644
              const double w2 = std::max(ctx->getStringWidth(one.c_str()), ctx->getStringWidth(two.c_str())) + 16;
              if (hw <= right - left)
                  hx = right - hw, hy = top + (q[0][3] - 18) / 2.0, lh = 18;
-@@ -3655,7 +3732,8 @@ private:
+@@ -3641,6 +3745,7 @@ private:
+         HelpText t;
+         if (!n.element || !help_for(help_key(*n.element), t))
+             return;
++        t.text = soft_knob_lines(n) + t.text;
+         const HelpLook look = help_look();
+         const CRect view(0, 0, getViewSize().getWidth(), getViewSize().getHeight());
+         const Element &e = *n.element;
+@@ -3655,7 +3760,8 @@ private:
          if (n.inactive) { // why it is greyed out now: the condition of the page that shows it, or the parameters
                            // its own condition tests
              std::string why = n.disabled ? inactive_reason(n.why) : depends_reason(n.depends);
@@ -150,7 +185,7 @@ index 705cee8b..68c1e0cd 100644
                                  w - 2 * pad))
                  lines.push_back(l);
          }
-@@ -4781,6 +4859,7 @@ bool PLUGIN_API VirusEditor::open(void *parent, const PlatformType &platformType
+@@ -4781,6 +4887,7 @@ bool PLUGIN_API VirusEditor::open(void *parent, const PlatformType &platformType
      // the skin as saved now: another instance's Options window may have changed it since this one loaded, and
      // its window would keep the old look until the project is reopened (UI thread; the layout is built once)
      plugin_->set_modern_skin(vti::cc::skin_modern());
