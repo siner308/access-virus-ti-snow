@@ -942,7 +942,9 @@ static NSTextField *makeLabel(NSString *s)
     [view addItemWithTitle:L(@"스킨: Access 원본", @"Skin: Original Access") action:@selector(useOriginalSkin:) keyEquivalent:@""];
     [view addItemWithTitle:L(@"스킨: Modern", @"Skin: Modern") action:@selector(useModernSkin:) keyEquivalent:@""];
     [view addItem:NSMenuItem.separatorItem];
-    [view addItemWithTitle:L(@"큰 화면: 여러 페이지 한꺼번에", @"Big Screen: Several Pages at Once") action:@selector(toggleWide:) keyEquivalent:@"b"];
+    // 화면 배치: 원래 Access 화면(탭으로 한 페이지씩)과 큰 화면(여러 페이지 한꺼번에) 중 하나
+    [view addItemWithTitle:L(@"화면: Access 원본 (한 페이지씩)", @"Layout: Original Access (One Page at a Time)") action:@selector(useOriginalLayout:) keyEquivalent:@"1"];
+    [view addItemWithTitle:L(@"화면: 큰 화면 (여러 페이지 한꺼번에)", @"Layout: Big Screen (Several Pages at Once)") action:@selector(useWideLayout:) keyEquivalent:@"2"];
     viewItem.submenu = view;
 
     NSMenuItem *winItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
@@ -981,9 +983,11 @@ static NSTextField *makeLabel(NSString *s)
         const bool modern = vti::cc::skin_modern(); // 플러그인 Options 페이지에서 바꾼 것도 따른다
         item.state = (item.action == @selector(useModernSkin:)) == modern ? NSControlStateValueOn : NSControlStateValueOff;
         return _view != nullptr;
-    } else if (item.action == @selector(toggleWide:)) {
-        item.state = VSWideLayout() ? NSControlStateValueOn : NSControlStateValueOff;
-        return _view != nullptr && !vti::cc::skin_modern(); // 원본 스킨에서만
+    } else if (item.action == @selector(useOriginalLayout:) || item.action == @selector(useWideLayout:)) {
+        // Modern 스킨은 늘 한 페이지씩이다: 큰 화면은 원본 스킨에서만
+        const bool wide = VSWideLayout() && !vti::cc::skin_modern();
+        item.state = (item.action == @selector(useWideLayout:)) == wide ? NSControlStateValueOn : NSControlStateValueOff;
+        return _view != nullptr && !vti::cc::skin_modern();
     }
     return YES;
 }
@@ -1063,10 +1067,14 @@ static NSTextField *makeLabel(NSString *s)
     [self reopenEditor];
 }
 
-- (void)toggleWide:(id)s
+- (void)useOriginalLayout:(id)s { [self switchLayout:NO]; }
+- (void)useWideLayout:(id)s { [self switchLayout:YES]; }
+- (void)switchLayout:(BOOL)wide
 {
+    if (wide == VSWideLayout())
+        return;
     std::string err;
-    if (!vti::cc::set_settings({{"layout-wide", VSWideLayout() ? "" : "on"}}, err)) {
+    if (!vti::cc::set_settings({{"layout-wide", wide ? "on" : ""}}, err)) {
         [self fail:L(@"화면 설정을 저장하지 못했습니다", @"Could not save the layout setting") detail:@(err.c_str())];
         return;
     }
