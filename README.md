@@ -39,6 +39,14 @@ Virus Standalone.app/Contents/
   Helpers/tirevive-broker     USB broker (앱이 TIREVIVE_BROKER로 지정해 실행)
 ```
 
+## 설치
+
+[Releases](https://github.com/siner308/access-virus-ti-snow/releases)에서 `Virus-Standalone-<버전>-macOS-arm64.zip`을 받아 풀고,
+`Virus Standalone.app`을 응용 프로그램 폴더로 옮깁니다. Apple 공증을 받은 앱이라 경고 없이 열립니다.
+
+- 필요: Apple Silicon Mac, macOS 14.4 이상, Access 설치 파일 `Virus TI Software Suite 5.1.7.00.pkg` (아래 "첫 실행")
+- 앱 안의 `Contents/Resources/Licenses`에 함께 들어 있는 것들의 라이선스가 있습니다.
+
 ## 빌드
 
 ```bash
@@ -54,6 +62,8 @@ scripts/build.sh
 ```
 
 결과물은 `build/app/Virus Standalone.app`입니다. 서브모듈(TI Revive, VST3 SDK 일부)은 스크립트가 받습니다.
+
+배포용(Developer ID 서명, Apple 공증, zip)은 `scripts/release.sh`로 만듭니다. 필요한 인증서와 공증 자격증명은 스크립트 첫머리에 적어 두었습니다.
 
 서명: 키체인에 "Apple Development" 인증서가 있으면 그것으로, 없으면 ad-hoc으로 서명합니다(`CODESIGN_IDENTITY`로 직접 지정 가능). ad-hoc은 빌드할 때마다 서명이 바뀌어 macOS가 마이크 권한을 다시 묻습니다.
 
@@ -128,7 +138,7 @@ Modern 스킨에서도 같은 배치이고, 복사된 페이지 사이는 Modern
 
 - 이 레포의 코드: MIT
 - TI Revive: MIT (`external/ti-revive/LICENSE`, `THIRD-PARTY-NOTICES.txt`)
-- broker는 libusb(LGPL-2.1)를 정적 링크합니다. 앱을 배포하려면 LGPL 조건(libusb 소스 제공, 재링크 가능한 오브젝트 제공 등)을 따라야 합니다.
+- broker는 libusb 1.0.30(LGPL-2.1)을 정적 링크합니다. 배포판에는 libusb 소스(`libusb-1.0.30.tar.bz2`)를 릴리즈에 함께 올리고, broker의 소스와 빌드 스크립트(`cmake/broker.cmake`)는 이 레포에 있어 수정한 libusb로 다시 빌드할 수 있습니다.
 - Access 소프트웨어(화면 이미지, XML, 펌웨어)는 이 레포와 앱에 들어 있지 않습니다. 실행할 때 사용자의 Access 설치 파일에서 읽습니다.
 - Access, Virus는 Access Music Electronics GmbH의 상표입니다. 이 프로젝트는 Access Music 또는 Kemper와 관계가 없습니다.
 

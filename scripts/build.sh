@@ -24,7 +24,12 @@ SDK="${SDKROOT:-$(xcrun --show-sdk-path)}"
 # 고정된 인증서로 서명해야 macOS가 다시 빌드한 앱을 같은 앱으로 보고 마이크 권한을 유지한다
 IDENTITY="${CODESIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development/ {print $2; exit}')}"
 IDENTITY="${IDENTITY:--}"
+# 바이너리에 남는 소스 경로(assert의 __FILE__ 등)를 레포 기준 상대경로로: 내려받은 사람에게 이 Mac의 폴더가 보이지 않게
+MAP=()
+case "$ROOT" in *" "*) ;; *)
+    for l in C CXX OBJC OBJCXX; do MAP+=("-DCMAKE_${l}_FLAGS=-ffile-prefix-map=$ROOT=."); done ;;
+esac
 cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="${ARCH:-$(uname -m)}" \
-    -DCMAKE_OSX_SYSROOT="$SDK" -DVS_CODESIGN_IDENTITY="$IDENTITY"
+    -DCMAKE_OSX_SYSROOT="$SDK" -DVS_CODESIGN_IDENTITY="$IDENTITY" "${MAP[@]}"
 cmake --build "$BUILD" --target VirusStandalone
 echo "built: $BUILD/Virus Standalone.app"

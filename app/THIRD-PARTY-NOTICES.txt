@@ -1,0 +1,17 @@
+Virus Standalone - third-party components
+
+This app is not affiliated with or endorsed by Access Music. It contains no Access software: the editor
+files are read at runtime from the user's own "Virus TI Software Suite" installer.
+
+Licenses of the components (full texts in this folder):
+
+- Virus Standalone (the app itself): MIT License - Virus-Standalone-LICENSE.txt
+  https://github.com/siner308/access-virus-ti-snow
+- TI Revive (the plug-in "TI Revive.vst3" and the USB broker "tirevive-broker"): MIT License - TI-Revive-LICENSE.txt
+- VST 3 SDK (Steinberg Media Technologies GmbH): MIT License - VST3-SDK-LICENSE.txt
+- VSTGUI (Steinberg Media Technologies GmbH): BSD 3-Clause License - VSTGUI-LICENSE.txt
+- IBM Plex Sans (the Modern skin's typeface): SIL Open Font License 1.1 - in the plug-in's Resources
+- libusb 1.0.30, statically linked into tirevive-broker: GNU Lesser General Public License 2.1
+  Source: https://github.com/libusb/libusb/releases/tag/v1.0.30
+  The broker's own source and its build script (cmake/broker.cmake) are in the repository above, so the broker
+  can be rebuilt against a modified libusb.

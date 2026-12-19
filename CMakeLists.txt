@@ -80,11 +80,19 @@ set_property(TARGET VirusStandalone APPEND PROPERTY LINK_DEPENDS
 # ad-hoc은 빌드마다 서명이 바뀌어 macOS가 마이크 권한을 매번 다시 묻는다 (scripts/build.sh가 개발 인증서를 찾아 넘긴다)
 set(VS_CODESIGN_IDENTITY "-" CACHE STRING "codesign identity (- = ad-hoc)")
 set(_app "$<TARGET_BUNDLE_DIR:VirusStandalone>")
+set(_tirevive "${CMAKE_CURRENT_SOURCE_DIR}/external/ti-revive")
 add_custom_command(TARGET VirusStandalone POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_app}/Contents/PlugIns" "${_app}/Contents/Helpers"
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${_app}/Contents/PlugIns/TI Revive.vst3"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${VS_VST3_PACKAGE}" "${_app}/Contents/PlugIns/TI Revive.vst3"
     COMMAND ${CMAKE_COMMAND} -E copy "${VS_BROKER}" "${_app}/Contents/Helpers/tirevive-broker"
+    # 함께 배포하는 것들의 라이선스 (Resources/Licenses)
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${_app}/Contents/Resources/Licenses"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/app/THIRD-PARTY-NOTICES.txt" "${_app}/Contents/Resources/Licenses/THIRD-PARTY-NOTICES.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${_app}/Contents/Resources/Licenses/Virus-Standalone-LICENSE.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy "${_tirevive}/LICENSE" "${_app}/Contents/Resources/Licenses/TI-Revive-LICENSE.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy "${_tirevive}/native/external/vst3sdk/LICENSE.txt" "${_app}/Contents/Resources/Licenses/VST3-SDK-LICENSE.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy "${_tirevive}/native/external/vst3sdk/vstgui4/LICENSE" "${_app}/Contents/Resources/Licenses/VSTGUI-LICENSE.txt"
     COMMAND codesign --force --sign ${VS_CODESIGN_IDENTITY} "${_app}/Contents/Helpers/tirevive-broker"
     COMMAND codesign --force --deep --sign ${VS_CODESIGN_IDENTITY} "${_app}/Contents/PlugIns/TI Revive.vst3"
     COMMAND codesign --force --sign ${VS_CODESIGN_IDENTITY} "${_app}"
