@@ -12,7 +12,7 @@ index 09b8b4cd..d63cb013 100644
  target_include_directories(vticore PUBLIC src ${CMAKE_CURRENT_SOURCE_DIR}/../src/broker)
  find_package(Threads REQUIRED)
 diff --git a/native/plugin/source/viruseditor.cpp b/native/plugin/source/viruseditor.cpp
-index 705cee8b..a89d052d 100644
+index 705cee8b..682a4292 100644
 --- a/native/plugin/source/viruseditor.cpp
 +++ b/native/plugin/source/viruseditor.cpp
 @@ -669,7 +669,8 @@ public:
@@ -112,9 +112,9 @@ index 705cee8b..a89d052d 100644
 +    // virus-standalone, the big-screen layout: the guide shows the note of the control under the mouse in a fixed
 +    // place (widelayout.h WIDE_GUIDE), without the help mode
 +    Hit guide_hit_;
-+    static CRect guide_rect()
++    CRect guide_rect() const
 +    {
-+        const auto g = vti::WIDE_GUIDE;
++        const auto g = vti::wide_guide(plugin_->layout(), canvas_.modern);
 +        return CRect(g.x, g.y, g.x + g.w, g.y + g.h);
 +    }
 +    void guide_hover(const CPoint &p)
@@ -442,26 +442,45 @@ index 705cee8b..a89d052d 100644
      frame = new CFrame(size, this);
      // VSTGUI's own text field (Linux) marks selected text in the frame's focus colour, red by default: a light blue
 diff --git a/native/plugin/source/virusplugin.cpp b/native/plugin/source/virusplugin.cpp
-index 66aec8bd..99d14121 100644
+index 66aec8bd..4d9a8b62 100644
 --- a/native/plugin/source/virusplugin.cpp
 +++ b/native/plugin/source/virusplugin.cpp
-@@ -2131,6 +2131,15 @@ void VirusPlugin::set_modern_skin(bool on)
-     modern_skin_ = on;
+@@ -2122,13 +2122,32 @@ void VirusPlugin::info_save_state(const vti::InfoState &s) const
+     vti::cc::set_settings(vti::info_state_settings(s), err);
  }
  
-+void VirusPlugin::set_wide_layout(bool on)
-+{
-+    if (on && wide_layout_.elements.empty()) {
+-void VirusPlugin::set_modern_skin(bool on)
++void VirusPlugin::build_layouts()
+ {
+-    if (on && modern_layout_.elements.empty()) {
++    if (modern_skin_ && modern_layout_.elements.empty()) {
+         modern_layout_ = layout_;
+         apply_modern(modern_layout_);
+     }
++    if (wide_ && !modern_skin_ && wide_layout_.elements.empty()) {
 +        wide_layout_ = layout_;
 +        apply_wide(wide_layout_, wide_pages());
 +    }
-+    wide_ = on;
++    if (wide_ && modern_skin_ && modern_wide_layout_.elements.empty()) {
++        modern_wide_layout_ = modern_layout_;
++        apply_wide_modern(modern_wide_layout_);
++    }
 +}
 +
++void VirusPlugin::set_modern_skin(bool on)
++{
+     modern_skin_ = on;
++    build_layouts();
++}
++
++void VirusPlugin::set_wide_layout(bool on)
++{
++    wide_ = on;
++    build_layouts();
+ }
+ 
  bool VirusPlugin::has_history() const
- {
-     std::error_code ec;
-@@ -4508,6 +4517,25 @@ std::string VirusPlugin::bank_patch(int bank, int program)
+@@ -4508,6 +4527,25 @@ std::string VirusPlugin::bank_patch(int bank, int program)
      // (library banks hold fewer than 128 patches: the rest of the browser stays empty)
  }
  
@@ -488,7 +507,7 @@ index 66aec8bd..99d14121 100644
  {
      std::vector<uint8_t> d;
 diff --git a/native/plugin/source/virusplugin.h b/native/plugin/source/virusplugin.h
-index c7a4423a..9947adc1 100644
+index c7a4423a..bbaccc18 100644
 --- a/native/plugin/source/virusplugin.h
 +++ b/native/plugin/source/virusplugin.h
 @@ -10,6 +10,7 @@
@@ -499,19 +518,22 @@ index c7a4423a..9947adc1 100644
  #include "editor/lcdhover.h"
  #include "editor/infopage.h"
  #include "editor/setuptips.h"
-@@ -480,7 +481,10 @@ public:
+@@ -480,7 +481,13 @@ public:
  
      // editor support (viruseditor.cpp)
      const AccessFiles &files() const { return *files_; }
 -    const EditorLayout &layout() const { return modern_skin_ ? modern_layout_ : layout_; }
-+    const EditorLayout &layout() const { return modern_skin_ ? modern_layout_ : wide_ ? wide_layout_ : layout_; }
-+    // the big-screen layout (widelayout.h, virus-standalone): several pages at once; the original skin only
++    const EditorLayout &layout() const
++    {
++        return modern_skin_ ? (wide_ ? modern_wide_layout_ : modern_layout_) : wide_ ? wide_layout_ : layout_;
++    }
++    // the big-screen layout (widelayout.h, virus-standalone): several pages at once, in either skin
 +    void set_wide_layout(bool on);
-+    bool wide_layout() const { return wide_ && !modern_skin_; }
++    bool wide_layout() const { return wide_; }
      bool modern_skin() const { return modern_skin_; } // the editor's look; the UI thread switches it (Settings page)
      // the Settings page: the other skin for the next editor view (the caller rebuilds its view); not saved here
      void set_modern_skin(bool on);
-@@ -528,6 +532,9 @@ public:
+@@ -528,6 +535,9 @@ public:
      void hover(const std::string &path, int part); // the control under the mouse on the LCD ("" = none, E353)
      std::string patch_name(int part);
      std::string bank_patch(int bank, int program); // stored patch name from the bank cache (RAM A..D)
@@ -521,11 +543,13 @@ index c7a4423a..9947adc1 100644
      bool load_patch(int bank, int program, int part); // a stored patch into a part's edit buffer (and the state)
      // the same, chosen in the editor (LOAD menu, browser): remembered for "Revert to" / "Recently Used" (E220)
      bool load_patch_remembered(int bank, int program, int part);
-@@ -824,6 +831,8 @@ private:
+@@ -824,6 +834,10 @@ private:
      EditorLayout layout_;        // the original's, never changed after load (the worker reads its frame_parameter)
      EditorLayout modern_layout_; // layout_ with the Modern skin's patches, built when first shown
      bool modern_skin_ = false;   // load and the UI thread only
 +    EditorLayout wide_layout_;   // layout_ with more pages at once, built when first shown
++    EditorLayout modern_wide_layout_; // modern_layout_ with more pages at once, built when first shown
++    void build_layouts();             // builds what modern_skin_ and wide_ need and is not built yet
 +    bool wide_ = false;          // the UI thread only
      std::vector<float> osc_waves_;
      bool osc_waves_read_ = false;
@@ -732,12 +756,13 @@ index a5335d5f..77e5d0dd 100644
  
 diff --git a/native/src/editor/widelayout.cpp b/native/src/editor/widelayout.cpp
 new file mode 100644
-index 00000000..f67404e7
+index 00000000..fb01627b
 --- /dev/null
 +++ b/native/src/editor/widelayout.cpp
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,70 @@
 +// widelayout.cpp - see widelayout.h
 +#include "editor/widelayout.h"
++#include "editor/modernlayout.h"
 +#include <algorithm>
 +
 +namespace vti {
@@ -774,13 +799,43 @@ index 00000000..f67404e7
 +    return p;
 +}
 +
++int apply_wide_modern(EditorLayout &layout)
++{
++    // the tabbed page as the Modern skin placed it (place_parts: from the part panel to the frame's end)
++    const Element *page = nullptr;
++    for (const Element &e : layout.elements)
++        if (e.get("NormalBack") == "BG_Page_Osc.png" && e.get("Condition").find("PageSelected") != std::string::npos) {
++            page = &e;
++            break;
++        }
++    if (!page)
++        return 0;
++    // the cards span PAGE_X0..PAGE_X1 of a page that begins at PARTS_W: a copy whose cards begin one card gap right
++    // of the last card stands this far right of the page before it
++    const int x0 = page->x, y0 = page->y, step = PAGE_X1 - PARTS_W, below = layout.height;
++    const std::vector<WidePage> pages = {
++        {"BG_Page_Osc.png", x0 + step, y0},       {"BG_Page_Filter.png", x0 + 2 * step, y0},
++        {"BG_Page_LFO.png", x0, below},           {"BG_Page_Matrix.png", x0 + step, below},
++        {"BG_Page_FX.png", x0 + 2 * step, below},
++    };
++    return apply_wide(layout, pages);
++}
++
++WideRect wide_guide(const EditorLayout &layout, bool modern)
++{
++    if (!modern)
++        return WIDE_GUIDE;
++    return {CARD_GAP, WIDE_GUIDE.y + CARD_GAP, PARTS_W - 2 * CARD_GAP,
++            std::max(0, layout.height - WIDE_GUIDE.y - 2 * CARD_GAP)};
++}
++
 +} // namespace vti
 diff --git a/native/src/editor/widelayout.h b/native/src/editor/widelayout.h
 new file mode 100644
-index 00000000..d3a512cf
+index 00000000..8f9e302c
 --- /dev/null
 +++ b/native/src/editor/widelayout.h
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,38 @@
 +// widelayout.h - the big-screen layout (virus-standalone): several pages of the original layout at once. The
 +// original's 907 x 512 block stays where it is (tabs, part panel, the page the tabs choose, bottom bar); copies of
 +// other pages, without their show condition, stand around it, so a sound can be shaped without switching pages.
@@ -804,11 +859,18 @@ index 00000000..d3a512cf
 +// below (columns 192, 907, 1612; rows 45 and 512): 2317 x 938
 +const std::vector<WidePage> &wide_pages();
 +
++// the same for the Modern skin (applied to a layout apply_modern already changed): its pages are wider and stand
++// right of its wider part panel, so the copies follow the tabbed page as that skin places it - OSC and FILTER right
++// of it, LFO, MATRIX and FX 1 below - one card gap apart like the skin's own cards
++int apply_wide_modern(EditorLayout &layout);
++
 +// the guide: the explanation of the control under the mouse, always shown (help mode not needed), in the free
 +// space under the part panel
 +struct WideRect {
 +    int x, y, w, h;
 +};
 +constexpr WideRect WIDE_GUIDE = {0, 512, 192, 426};
++// the Modern skin's: as wide as its part panel, down to the layout's end
++WideRect wide_guide(const EditorLayout &layout, bool modern);
 +
 +} // namespace vti

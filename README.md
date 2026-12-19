@@ -74,7 +74,7 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 | 출력 장치 | Virus 메뉴 > 출력 장치 |
 | Snow 화면 / TI 화면 | Virus 메뉴 > 화면 (Snow는 4파트, TI는 16파트) |
 | 키보드·시퀀서 패널 | 보기 > 키보드·시퀀서 보이기 (⌘K) |
-| 화면 배치 | 보기 > 화면: Access 원본 (한 페이지씩, ⌘1) / 큰 화면 (여러 페이지 한꺼번에, ⌘2). 원본은 원래 Access 화면처럼 탭으로 한 페이지씩 봅니다. 아래 "큰 화면" |
+| 화면 배치 | 보기 > 화면: Access 원본 (한 페이지씩, ⌘1) / 큰 화면 (여러 페이지 한꺼번에, ⌘2). 원본은 원래 Access 화면처럼 탭으로 한 페이지씩 봅니다. 두 스킨(Access 원본, Modern) 모두 됩니다. 아래 "큰 화면" |
 | 스킨 | 보기 > 스킨: Access 원본 / Modern. 실행 중에 바로 바뀝니다 (TI Revive 설정 파일의 `skin-modern`, 플러그인 Options 페이지와 같은 설정) |
 | 화면 건반 | 마우스로 누르기. 건반을 클릭해 포커스를 주면 PC 키보드 `A W S E D F T G Y H U J K O L P ;`로 연주, `Z`/`X` 옥타브, `C`/`V` 세기 |
 | 시퀀서 (피아노 롤) | Logic의 피아노 롤처럼 편집합니다. 연필: 빈 곳 클릭 = 노트 (끌면 길이), 노트 끝 끌기 = 길이, 몸통 끌기 = 이동, ⌥ 끌기 = 복사. 포인터: 빈 곳 끌기 = 사각형 선택. 지우개: 클릭·끌기. ⌘ 클릭 = 보조 도구, ⇧ 클릭 = 선택 추가, 오른쪽 클릭 = 지우기, 끌면서 ⌃ = 격자 무시. ▶ 재생 (⌘R, Space) |
@@ -96,7 +96,8 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 
 ## 큰 화면
 
-보기 > 화면: 큰 화면(⌘2)을 고르면 원본 스킨의 여러 페이지가 한 창(2317×938 + 키보드·시퀀서 패널)에 함께 나옵니다.
+보기 > 화면: 큰 화면(⌘2)을 고르면 여러 페이지가 한 창(원본 스킨 2317×938, Modern 스킨은 약 2290 폭 + 키보드·시퀀서 패널)에 함께 나옵니다.
+Modern 스킨에서도 같은 배치이고, 복사된 페이지 사이는 Modern 카드 간격과 같게 붙였습니다.
 소리를 만들 때 같이 만지는 것끼리 붙였습니다:
 
 ```
@@ -118,7 +119,7 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 - 배치는 신스 연주자 관점의 리뷰와 커뮤니티(virus.info, KVR, Gearspace, Osirus 스킨 이슈) 의견을 바탕으로
   정했습니다: Osc ↔ Filter 왕복이 가장 잦고(Analog 필터의 새츄레이션은 Osc Volume이 정함), LFO와 매트릭스는
   같이 봐야 하며, Browser·Common·Arp는 소리를 만드는 동안 덜 씁니다.
-- 원본 스킨에서만 쓸 수 있습니다. 설정은 TI Revive 설정 파일의 `layout-wide=on`.
+- Access 원본 스킨과 Modern 스킨 모두에서 쓸 수 있습니다. 설정은 TI Revive 설정 파일의 `layout-wide=on`.
 
 컨트롤 설명(`app/help/help-ko.tsv`)은 TI Revive의 영어 설명(MIT)을 연주자 관점으로 다시 쓴 것입니다. 앱이
 `VTI_HELP_TEXT`로 이 파일을 플러그인에 알려 주고, 한국어일 때는 영어 설명을 섞지 않습니다.

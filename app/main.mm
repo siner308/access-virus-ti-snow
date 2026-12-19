@@ -984,10 +984,9 @@ static NSTextField *makeLabel(NSString *s)
         item.state = (item.action == @selector(useModernSkin:)) == modern ? NSControlStateValueOn : NSControlStateValueOff;
         return _view != nullptr;
     } else if (item.action == @selector(useOriginalLayout:) || item.action == @selector(useWideLayout:)) {
-        // Modern 스킨은 늘 한 페이지씩이다: 큰 화면은 원본 스킨에서만
-        const bool wide = VSWideLayout() && !vti::cc::skin_modern();
+        const bool wide = VSWideLayout(); // 두 스킨 모두 큰 화면이 있다
         item.state = (item.action == @selector(useWideLayout:)) == wide ? NSControlStateValueOn : NSControlStateValueOff;
-        return _view != nullptr && !vti::cc::skin_modern();
+        return _view != nullptr;
     }
     return YES;
 }
