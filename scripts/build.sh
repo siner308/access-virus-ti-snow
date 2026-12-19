@@ -10,6 +10,14 @@ git -C "$ROOT" submodule update --init external/ti-revive
 git -C "$ROOT/external/ti-revive" submodule update --init --depth 1 native/external/vst3sdk
 git -C "$ROOT/external/ti-revive/native/external/vst3sdk" submodule update --init --depth 1 \
     base pluginterfaces public.sdk vstgui4 cmake
+# 이 앱이 TI Revive에 더한 수정 (patches/ti-revive/*.patch): 아직 안 들어간 것만 적용한다
+for p in "$ROOT"/patches/ti-revive/*.patch; do
+    [ -e "$p" ] || continue
+    if git -C "$ROOT/external/ti-revive" apply --reverse --check "$p" 2>/dev/null; then
+        continue # 이미 적용됨
+    fi
+    git -C "$ROOT/external/ti-revive" apply "$p"
+done
 # 일부 Command Line Tools의 SDK는 링크가 깨진다(TI Revive E098): Xcode가 고른 SDK를 쓴다
 SDK="${SDKROOT:-$(xcrun --show-sdk-path)}"
 # 서명: CODESIGN_IDENTITY가 없으면 키체인의 첫 "Apple Development" 인증서, 그것도 없으면 ad-hoc(-).

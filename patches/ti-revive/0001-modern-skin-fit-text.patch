@@ -1,0 +1,30 @@
+diff --git a/native/src/editor/modernskin.inc b/native/src/editor/modernskin.inc
+index 254f8fef..9547bdc3 100644
+--- a/native/src/editor/modernskin.inc
++++ b/native/src/editor/modernskin.inc
+@@ -1069,6 +1069,10 @@ private:
+             return knob_strip(name, u, alpha);
+         if (name.find("Progress") != std::string::npos)
+             return progress(name, u);
++        // the Snow's MIDI Indicator (MTR_PR_Input, a 6 px slider under the part's volume): a level bar like the TI's
++        // meters, not a value display - its number did not fit and stood cut under the volume (virus-standalone)
++        if (t == "HorizontalSlider" && name.compare(0, 4, "MTR_") == 0)
++            return meter(name, u);
+         if (t == "HorizontalSlider" || t == "VerticalSlider" || t == "HorizontalKnob" || t == "VerticalKnob" ||
+             t == "InverseHorizontalKnob")
+             return name.compare(0, 4, "FDR_") == 0 && name.find("Mode") == std::string::npos &&
+@@ -1252,7 +1256,13 @@ private:
+                 return;
+             // a filter wheel's type: a word like the oscillator wheel's CLASSIC (user 2026-12-13)
+             if (u.param == "Filter 1/Mode" || u.param == "Filter 2/Mode") {
+-                label_line(cr, upper(s), u.w / 2.0 - label_width(cr, upper(s), WORD_SIZE) / 2, WORD_BASE(u.h), WORD_SIZE);
++                // a long word (ANALOG 3 POLE) smaller until it fits the element, else it stood cut at both ends
++                // (virus-standalone); its baseline stays where WORD_SIZE puts it
++                const std::string w = upper(s);
++                double size = WORD_SIZE;
++                while (size > 7 && label_width(cr, w, size) > u.w - 4)
++                    size -= 0.5;
++                label_line(cr, w, u.w / 2.0 - label_width(cr, w, size) / 2, WORD_BASE(u.h), size);
+                 return;
+             }
+             // one size for all its values: the widest decides, or the text would change size with the value

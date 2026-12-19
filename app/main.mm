@@ -7,6 +7,7 @@
 #import "keyboard_view.h"
 #import "lang.h"
 #import "sequencer_view.h"
+#import "skin_patch.h"
 #include "audio_output.h"
 #include "host.h"
 #include "cc/diag.h"
@@ -117,6 +118,8 @@ static NSString *supportDir(void)
     VSFlipped *_panel;
     float _level;
     BOOL _duplicate;
+    NSString *_accessLoc;      // VSAccessLocation(): 앱 전용 폴더, 또는 @""(시스템 위치)
+    NSString *_accessDirInUse; // 플러그인에 준 VTI_ACCESS_DIR (한국어면 한글 패치 사본)
     VSSequencerView *_seqView;
     VSKeyboardView *_kbView;
     NSButton *_playButton, *_stepInput, *_clearButton;
@@ -190,8 +193,8 @@ static NSString *supportDir(void)
 {
     NSString *loc = VSAccessLocation();
     if (loc) {
-        if (loc.length)
-            setenv("VTI_ACCESS_DIR", loc.UTF8String, 1);
+        _accessLoc = loc;
+        [self applyAccessDir];
         next();
         return;
     }
@@ -237,6 +240,29 @@ static NSString *supportDir(void)
         [self ensureAccess:next];
       });
     });
+}
+
+// 언어가 한국어면 원본 스킨의 라벨을 한국어로 다시 그린 Access 폴더 사본을, 아니면 원본을 플러그인에 준다
+// (플러그인은 Access 파일을 만들어질 때 한 번 읽는다: 바꾸면 reloadPlugin)
+- (NSString *)wantedAccessDir
+{
+    if (VSKorean()) {
+        NSString *err = nil;
+        if (NSString *ko = VSKoreanAccessDir(_accessLoc, &err))
+            return ko;
+        NSLog(@"skin_patch: %@", err);
+    }
+    return _accessLoc ?: @"";
+}
+
+- (void)applyAccessDir
+{
+    NSString *d = [self wantedAccessDir];
+    if (d.length)
+        setenv("VTI_ACCESS_DIR", d.UTF8String, 1);
+    else
+        unsetenv("VTI_ACCESS_DIR");
+    _accessDirInUse = d;
 }
 
 - (void)startAll
@@ -821,12 +847,21 @@ static NSTextField *makeLabel(NSString *s)
 {
     if (k == _kind || !_engine.loaded())
         return;
+    [self reloadPlugin:^{
+      self->_kind = k; // 상태는 내리기 전에 이전 모델의 파일로 저장됐다
+      [NSUserDefaults.standardUserDefaults setObject:k == vs::PluginKind::Snow ? @"snow" : @"ti" forKey:kDefKind];
+    }];
+}
+
+// 플러그인을 상태를 지닌 채 새로 만든다 (모델 전환, Access 폴더 전환). between: 내린 다음, 다시 올리기 전에
+- (void)reloadPlugin:(void (^)(void))between
+{
     [self saveState];
+    [self savePattern];
     [self tearDownWindow];
     _audio.close();
     _engine.unload();
-    _kind = k;
-    [NSUserDefaults.standardUserDefaults setObject:k == vs::PluginKind::Snow ? @"snow" : @"ti" forKey:kDefKind];
+    between();
     [self loadPlugin];
 }
 
@@ -904,6 +939,13 @@ static NSTextField *makeLabel(NSString *s)
 {
     VSSetLanguageSetting(item.representedObject);
     [self buildMenu];
+    // 원본 스킨의 글자도 언어를 따른다: Access 폴더가 바뀌면 플러그인을 새로 만든다 (창과 패널도 새로)
+    if (_engine.loaded() && ![[self wantedAccessDir] isEqualToString:_accessDirInUse ?: @""]) {
+        [self reloadPlugin:^{
+          [self applyAccessDir];
+        }];
+        return;
+    }
     if (!_panel)
         return;
     [self savePattern]; // 건반·격자 음역을 새 패널로 넘긴다

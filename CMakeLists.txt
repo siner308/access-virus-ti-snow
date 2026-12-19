@@ -43,7 +43,7 @@ add_executable(VirusStandalone MACOSX_BUNDLE
     app/midi_input.mm
     app/access_setup.mm
     app/sequencer_view.mm
-    app/keyboard_view.mm app/lang.mm
+    app/keyboard_view.mm app/lang.mm app/skin_patch.mm
     ${_h}/vst/hosting/module_mac.mm # Module::create의 macOS 구현 (sdk_hosting에는 없다)
     ${_h}/common/memorystream.cpp) # eventlist / parameterchanges / processdata는 sdk_hosting에 들어 있다
 target_include_directories(VirusStandalone PRIVATE app ${VS_VST3SDK})
@@ -51,7 +51,7 @@ target_compile_options(VirusStandalone PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fob
 # vticore: TI Revive의 설정 파일(환영 페이지 끄기 등)을 앱에서 읽고 쓰는 데만 쓴다
 target_link_libraries(VirusStandalone PRIVATE sdk_hosting vticore
     "-framework Cocoa" "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreMIDI"
-    "-framework AVFoundation" "-framework UniformTypeIdentifiers")
+    "-framework AVFoundation" "-framework UniformTypeIdentifiers" "-framework CoreText" "-framework ImageIO")
 set_target_properties(VirusStandalone PROPERTIES
     OUTPUT_NAME "${VS_APP_NAME}"
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist)
@@ -62,11 +62,15 @@ foreach(_lang en ko)
     set_source_files_properties(app/${_lang}.lproj/InfoPlist.strings PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources/${_lang}.lproj)
 endforeach()
+# 원본 스킨 한글 패치의 표 (app/skin_patch.mm이 읽는다)
+target_sources(VirusStandalone PRIVATE app/skin/labels-ko.tsv)
+set_source_files_properties(app/skin/labels-ko.tsv PROPERTIES MACOSX_PACKAGE_LOCATION Resources/skin)
 # Info.plist나 번역 파일만 바뀌어도 다시 링크해 POST_BUILD 서명이 다시 돌게 한다 (아니면 서명이 깨져 실행이 안 된다)
 set_property(TARGET VirusStandalone APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
     ${CMAKE_CURRENT_SOURCE_DIR}/app/en.lproj/InfoPlist.strings
-    ${CMAKE_CURRENT_SOURCE_DIR}/app/ko.lproj/InfoPlist.strings)
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/ko.lproj/InfoPlist.strings
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/skin/labels-ko.tsv)
 
 # 플러그인과 broker를 앱 번들 안에 넣고 서명한다. VS_CODESIGN_IDENTITY가 "-"면 ad-hoc 서명:
 # ad-hoc은 빌드마다 서명이 바뀌어 macOS가 마이크 권한을 매번 다시 묻는다 (scripts/build.sh가 개발 인증서를 찾아 넘긴다)

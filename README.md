@@ -20,8 +20,13 @@ app/                  이 레포의 호스트 앱
   keyboard_view.*     화면 건반
   sequencer_view.*    스텝 시퀀서 그리드
   lang.*              앱 문구 언어(한국어/영어)
+  skin_patch.*        원본 Access 스킨의 한글 패치 (라벨을 지우고 한국어로 다시 그린 사본을 만든다)
+  skin/labels-ko.tsv  한글 패치 표: 이미지, 라벨 칸, 영어, 한국어
   main.mm             창, 메뉴, 시작/종료 순서
 cmake/broker.cmake    libusb 정적 빌드 + broker 빌드
+patches/ti-revive/    이 앱이 TI Revive에 더한 수정 (scripts/build.sh가 서브모듈에 적용)
+scripts/skin-labels.swift, skin-labels-ko.py
+                      한글 패치 표를 만드는 도구 (macOS Vision OCR로 라벨 위치를 찾고 번역을 붙인다)
 ```
 
 앱 번들 안의 구성:
@@ -74,7 +79,7 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 | 스텝 입력 | "스텝 입력"을 켜고 건반을 누르면 커서 칸에 찍히고 다음 칸으로 넘어갑니다. 동시에 누르면 화음 |
 | 채널 | 건반과 시퀀서가 보내는 MIDI 채널 (Snow 파트 1~4 = 채널 1~4) |
 | 출력 레벨 | 아래 상태 줄의 "레벨": 앱이 출력 장치로 내보내는 소리의 크기(dBFS). 소리가 안 들릴 때 어디서 끊겼는지 보는 용도 |
-| 언어 | Virus 메뉴 > 언어: 자동(macOS 설정) / 한국어 / English. 앱의 메뉴·패널·안내 문구가 한 언어로만 나옵니다. Access 플러그인 화면은 원래 영어뿐입니다 |
+| 언어 | Virus 메뉴 > 언어: 자동(macOS 설정) / 한국어 / English. 앱의 메뉴·패널·안내 문구가 한 언어로만 나옵니다. 한국어면 원본 Access 스킨의 라벨도 한국어로 나옵니다 (아래 "한글 패치"). 실행 중에 바꾸면 플러그인을 다시 불러 바로 바뀝니다 |
 
 앱은 한 번에 하나만 실행됩니다. Virus는 한 프로그램만 쓸 수 있어서, 두 번째로 실행하면 이미 떠 있는 창을 앞으로 가져오고 끝납니다.
 
@@ -89,3 +94,22 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 - broker는 libusb(LGPL-2.1)를 정적 링크합니다. 앱을 배포하려면 LGPL 조건(libusb 소스 제공, 재링크 가능한 오브젝트 제공 등)을 따라야 합니다.
 - Access 소프트웨어(화면 이미지, XML, 펌웨어)는 이 레포와 앱에 들어 있지 않습니다. 실행할 때 사용자의 Access 설치 파일에서 읽습니다.
 - Access, Virus는 Access Music Electronics GmbH의 상표입니다. 이 프로젝트는 Access Music 또는 Kemper와 관계가 없습니다.
+
+## 한글 패치 (원본 Access 스킨)
+
+원본 스킨의 글자는 PNG 그림에 박혀 있습니다. 언어가 한국어면 앱이 실행할 때 사용자의 Access 파일을 바탕으로
+라벨 자리를 지우고 한국어를 그린 사본을 `~/Library/Application Support/Virus Standalone/Access-ko`에 만들고
+(고친 PNG만 새 파일, 나머지는 원본을 가리키는 링크), 플러그인이 그 폴더를 읽게 합니다. 한 번 만든 사본은 표나
+원본이 바뀔 때까지 다시 쓰입니다. 이 레포에는 Access 그림이 들어 있지 않습니다: `app/skin/labels-ko.tsv`는
+라벨의 좌표와 단어뿐입니다.
+
+- 바꾸는 것: 페이지 단추, 섹션 제목, 노브·슬라이더 라벨 (약 550곳). LP/HP, S&H 같은 약어, 숫자, 로고, 값 표시
+  창 안의 작은 글자는 그대로 둡니다.
+- 글꼴: macOS의 Apple SD Gothic Neo.
+- 표를 고치려면: `swift scripts/skin-labels.swift <Virus Control.bundle/Contents/Resources> <이미지...> > ocr.tsv`
+  로 라벨을 찾고, `scripts/skin-labels-ko.py`의 FIX(OCR 오독), SPLIT(붙어 읽힌 라벨), STACK(두 줄 라벨),
+  KO(번역)를 고친 뒤 `python3 -I scripts/skin-labels-ko.py ocr.tsv > app/skin/labels-ko.tsv`.
+
+Modern 스킨(보기 > 스킨: Modern)은 글자를 직접 그리는 TI Revive의 스킨입니다. 글자가 칸을 넘치던 곳 두 군데
+(Snow 파트 볼륨 아래의 숫자, 필터 휠의 종류 이름)는 `patches/ti-revive/`의 수정으로 고쳤습니다. Modern 스킨의
+한국어 번역은 아직 없습니다.
