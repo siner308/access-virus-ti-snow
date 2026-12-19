@@ -95,6 +95,9 @@ static NSString *const kDefPattern = @"pattern";
 static NSString *const kDefTempo = @"tempo";
 static NSString *const kDefKbLow = @"keyboardLowNote";
 static NSString *const kDefGridLow = @"gridLowNote";
+static NSString *const kDefHelpLang = @"helpLanguage"; // 컨트롤 설명 언어: app(앱 언어 따름) / ko / en
+static NSString *const kDefSnap = @"seqSnap";  // 피아노 롤 격자 (틱)
+static NSString *const kDefTool = @"seqTool";  // 피아노 롤 도구
 
 static NSString *supportDir(void)
 {
@@ -130,8 +133,8 @@ static NSString *supportDir(void)
     NSButton *_playButton, *_stepInput, *_clearButton;
     NSTextField *_bpmField, *_status;
     NSStepper *_bpmStepper;
-    NSPopUpButton *_stepsPopup, *_channelPopup;
-    NSSlider *_velSlider, *_gateSlider;
+    NSPopUpButton *_stepsPopup, *_channelPopup, *_snapPopup, *_toolPopup;
+    NSSlider *_velSlider;
     NSMutableArray<NSArray<NSView *> *> *_groups; // 툴바 줄바꿈 배치 단위
     NSTimer *_timer;
 }
@@ -157,7 +160,7 @@ static NSString *supportDir(void)
     _frame.app = self;
     _cursorStep = -1;
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    [d registerDefaults:@{kDefKind : @"snow", kDefPanel : @YES, kDefTempo : @120, kDefKbLow : @48, kDefGridLow : @48}];
+    [d registerDefaults:@{kDefKind : @"snow", kDefPanel : @YES, kDefTempo : @120, kDefKbLow : @48, kDefGridLow : @48, kDefSnap : @24, kDefTool : @0}];
     _kind = [[d stringForKey:kDefKind] isEqualToString:@"ti"] ? vs::PluginKind::TI : vs::PluginKind::Snow;
     _panelVisible = [d boolForKey:kDefPanel];
     [self loadPattern];
@@ -275,7 +278,9 @@ static NSString *supportDir(void)
 - (void)applyHelpText
 {
     NSString *ko = [NSBundle.mainBundle pathForResource:@"help-ko" ofType:@"tsv" inDirectory:@"help"];
-    if (VSKorean() && ko)
+    NSString *pref = [NSUserDefaults.standardUserDefaults stringForKey:kDefHelpLang] ?: @"app";
+    const BOOL wantKo = [pref isEqualToString:@"ko"] || ([pref isEqualToString:@"app"] && VSKorean());
+    if (wantKo && ko)
         setenv("VTI_HELP_TEXT", ko.UTF8String, 1);
     else
         unsetenv("VTI_HELP_TEXT");
@@ -465,9 +470,32 @@ static NSTextField *makeLabel(NSString *s)
     _velSlider = [NSSlider sliderWithValue:_pattern.velocity minValue:1 maxValue:127 target:self action:@selector(velChanged:)];
     _velSlider.controlSize = small;
     _velSlider.frame = NSMakeRect(0, 0, 70, 20);
-    _gateSlider = [NSSlider sliderWithValue:_pattern.gate minValue:0.05 maxValue:0.98 target:self action:@selector(gateChanged:)];
-    _gateSlider.controlSize = small;
-    _gateSlider.frame = NSMakeRect(0, 0, 60, 20);
+    // 피아노 롤: 격자(노트를 맞추는 단위)와 도구 (Logic의 피아노 롤처럼)
+    _snapPopup = [NSPopUpButton new];
+    _snapPopup.controlSize = small, _snapPopup.font = f;
+    const int snapTicks[] = {96, 48, 24, 12, 6, 32, 16, 1};
+    NSArray *snapNames = @[ @"1/4", @"1/8", @"1/16", @"1/32", @"1/64", @"1/8T", @"1/16T", L(@"끄기", @"Off") ];
+    for (int i = 0; i < 8; i++) {
+        [_snapPopup addItemWithTitle:snapNames[(NSUInteger)i]];
+        _snapPopup.lastItem.tag = snapTicks[i];
+    }
+    [_snapPopup selectItemWithTag:[d integerForKey:kDefSnap]];
+    if (_snapPopup.indexOfSelectedItem < 0)
+        [_snapPopup selectItemWithTag:24];
+    _snapPopup.frame = NSMakeRect(0, 0, 64, 22);
+    _snapPopup.target = self, _snapPopup.action = @selector(snapChanged:);
+    _toolPopup = [NSPopUpButton new];
+    _toolPopup.controlSize = small, _toolPopup.font = f;
+    [_toolPopup addItemsWithTitles:@[ L(@"✎ 연필", @"✎ Pencil"), L(@"↖ 포인터", @"↖ Pointer"), L(@"⌫ 지우개", @"⌫ Eraser") ]];
+    [_toolPopup selectItemAtIndex:MAX(0, MIN((NSInteger)[d integerForKey:kDefTool], 2))];
+    _toolPopup.frame = NSMakeRect(0, 0, 84, 22);
+    _toolPopup.target = self, _toolPopup.action = @selector(toolChanged:);
+    _toolPopup.toolTip = L(@"연필: 빈 곳 클릭 = 노트, 끌면 길이 · 노트 끝 끌기 = 길이 · 몸통 끌기 = 이동 · ⌥끌기 = 복사\n"
+                           @"포인터: 빈 곳 끌기 = 선택 · ⌘클릭 = 다른 도구 · 오른쪽 클릭 = 지우기 · ⌃끌기 = 격자 무시\n"
+                           @"키: ⌫ 지우기, ⌘A 전체 선택, ←→ 이동, ↑↓ 반음(⇧ 옥타브), ⌥←→ 길이, ⌘Z 되돌리기",
+                           @"Pencil: click empty = note, drag = length · drag note end = length · drag body = move · ⌥drag = copy\n"
+                           @"Pointer: drag empty = select · ⌘click = other tool · right-click = delete · ⌃drag = ignore grid\n"
+                           @"Keys: ⌫ delete, ⌘A select all, ←→ move, ↑↓ semitone (⇧ octave), ⌥←→ length, ⌘Z undo");
 
     _stepInput = [NSButton checkboxWithTitle:L(@"스텝 입력", @"Step input") target:self action:@selector(stepInputChanged:)];
     _stepInput.controlSize = small, _stepInput.font = f;
@@ -486,7 +514,8 @@ static NSTextField *makeLabel(NSString *s)
     [_groups addObject:@[ makeLabel(L(@"칸", @"Steps")), _stepsPopup ]];
     [_groups addObject:@[ makeLabel(L(@"채널", @"Ch")), _channelPopup ]];
     [_groups addObject:@[ makeLabel(L(@"세기", @"Vel")), _velSlider ]];
-    [_groups addObject:@[ makeLabel(L(@"길이", @"Gate")), _gateSlider ]];
+    [_groups addObject:@[ makeLabel(L(@"격자", @"Grid")), _snapPopup ]];
+    [_groups addObject:@[ _toolPopup ]];
     [_groups addObject:@[ _stepInput ]];
     [_groups addObject:@[ _clearButton ]];
     for (NSArray *g in _groups)
@@ -497,6 +526,8 @@ static NSTextField *makeLabel(NSString *s)
     _seqView.delegate = self;
     _seqView.pattern = &_pattern;
     _seqView.lowNote = (int)[d integerForKey:kDefGridLow];
+    _seqView.snap = (int)_snapPopup.selectedTag;
+    _seqView.tool = (VSSeqTool)_toolPopup.indexOfSelectedItem;
     [_panel addSubview:_seqView];
 
     _kbView = [[VSKeyboardView alloc] initWithFrame:NSZeroRect];
@@ -534,7 +565,7 @@ static NSTextField *makeLabel(NSString *s)
         x += 10;
     }
     y += rowH + 4;
-    const CGFloat gridH = _seqView.rows * 7;
+    const CGFloat gridH = 240; // 줄 수는 ⌘스크롤로 바뀌고(세로 줌) 높이는 그대로
     _seqView.frame = NSMakeRect(8, y, W - 16, gridH);
     y += gridH + 6;
     _kbView.frame = NSMakeRect(8, y, W - 16, 70);
@@ -569,6 +600,7 @@ static NSTextField *makeLabel(NSString *s)
 {
     const int s = _engine.playStep();
     _seqView.playStep = s;
+    _seqView.playTick = _engine.playTick();
     _playButton.title = _engine.playing() ? L(@"■ 정지", @"■ Stop") : L(@"▶ 재생", @"▶ Play");
     // 출력 레벨: 30 Hz로 최댓값을 받아 천천히 떨어뜨린다
     _level = std::max(_level * 0.85f, _engine.takeOutputPeak());
@@ -603,7 +635,16 @@ static NSTextField *makeLabel(NSString *s)
 {
     _engine.sendMidi((uint8_t)(0x90 | _pattern.channel), (uint8_t)note, (uint8_t)velocity);
     if (_cursorStep >= 0) { // 스텝 입력: 지금 칸에 찍는다 (동시에 누르면 화음)
-        _pattern.on[(size_t)_cursorStep][(size_t)note] = true;
+        if (_stepHeld == 0)
+            [_seqView pushUndo]; // 화음은 한 번에 되돌린다
+        if (_pattern.count < vs::SeqPattern::kMaxNotes) {
+            vs::SeqNote n;
+            n.start = (uint16_t)(_cursorStep * vs::SeqPattern::kTicksPerStep);
+            n.len = (uint16_t)MAX(1, MIN(_seqView.newLength, _pattern.ticks() - n.start));
+            n.pitch = (uint8_t)note;
+            n.vel = (uint8_t)MAX(1, MIN(velocity, 127));
+            _pattern.notes[(size_t)_pattern.count++] = n;
+        }
         _stepHeld++;
         [self sequencerPatternChanged];
         _seqView.needsDisplay = YES;
@@ -614,7 +655,9 @@ static NSTextField *makeLabel(NSString *s)
 {
     _engine.sendMidi((uint8_t)(0x80 | _pattern.channel), (uint8_t)note, 0);
     if (_cursorStep >= 0 && _stepHeld > 0 && --_stepHeld == 0) {
-        _cursorStep = (_cursorStep + 1) % _pattern.steps;
+        // 노트 길이만큼 (16분 칸 단위로 올림) 다음 칸으로
+        const int adv = MAX(1, (_seqView.newLength + vs::SeqPattern::kTicksPerStep - 1) / vs::SeqPattern::kTicksPerStep);
+        _cursorStep = (_cursorStep + adv) % _pattern.steps;
         _seqView.cursorStep = _cursorStep;
     }
 }
@@ -638,12 +681,19 @@ static NSTextField *makeLabel(NSString *s)
     [self savePattern];
 }
 
-- (void)sequencerPreviewNote:(int)note
+- (void)sequencerTogglePlay { [self togglePlay]; }
+
+- (void)sequencerSelectionVelocity:(int)velocity
+{
+    _velSlider.intValue = velocity >= 0 ? velocity : _pattern.velocity; // 선택이 있으면 그 노트의 세기
+}
+
+- (void)sequencerPreviewNote:(int)note velocity:(int)velocity
 {
     if (_engine.playing())
         return;
     const uint8_t ch = (uint8_t)_pattern.channel;
-    _engine.sendMidi((uint8_t)(0x90 | ch), (uint8_t)note, _pattern.velocity);
+    _engine.sendMidi((uint8_t)(0x90 | ch), (uint8_t)note, (uint8_t)MAX(1, MIN(velocity, 127)));
     vs::Engine *e = &_engine;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       e->sendMidi((uint8_t)(0x80 | ch), (uint8_t)note, 0);
@@ -676,6 +726,7 @@ static NSTextField *makeLabel(NSString *s)
     _pattern.steps = MAX(1, MIN(p.titleOfSelectedItem.intValue, vs::SeqPattern::kMaxSteps));
     if (_cursorStep >= _pattern.steps)
         _cursorStep = 0, _seqView.cursorStep = 0;
+    [_seqView patternReplaced];
     [self sequencerPatternChanged];
     _seqView.needsDisplay = YES;
 }
@@ -689,15 +740,24 @@ static NSTextField *makeLabel(NSString *s)
 
 - (void)velChanged:(NSSlider *)s
 {
+    if ([_seqView setSelectedVelocity:s.intValue]) // 노트를 골라 두었으면 그 노트들의 세기 (Logic의 인스펙터처럼)
+        return;
     _pattern.velocity = (uint8_t)s.intValue;
     _kbView.velocity = s.intValue;
     [self sequencerPatternChanged];
 }
 
-- (void)gateChanged:(NSSlider *)s
+- (void)snapChanged:(NSPopUpButton *)p
 {
-    _pattern.gate = s.floatValue;
-    [self sequencerPatternChanged];
+    _seqView.snap = (int)p.selectedTag;
+    [NSUserDefaults.standardUserDefaults setInteger:p.selectedTag forKey:kDefSnap];
+}
+
+- (void)toolChanged:(NSPopUpButton *)p
+{
+    _seqView.tool = (VSSeqTool)p.indexOfSelectedItem;
+    [NSUserDefaults.standardUserDefaults setInteger:p.indexOfSelectedItem forKey:kDefTool];
+    [_window makeFirstResponder:_seqView];
 }
 
 - (void)stepInputChanged:(NSButton *)b
@@ -711,27 +771,29 @@ static NSTextField *makeLabel(NSString *s)
 
 - (void)clearPattern:(id)sender
 {
-    for (auto &s : _pattern.on)
-        s.reset();
+    [_seqView pushUndo]; // ⌘Z로 되살릴 수 있다
+    _pattern.count = 0;
+    [_seqView patternReplaced];
     if (_cursorStep >= 0)
         _cursorStep = 0, _seqView.cursorStep = 0;
     [self sequencerPatternChanged];
     _seqView.needsDisplay = YES;
 }
 
-// 패턴 저장 형식: [1, steps, channel, velocity, gate*100] + 64칸 × 16바이트(128비트)
+// 패턴 저장 형식 2: [2, steps, channel, velocity, count(2바이트, 리틀 엔디언)] + 노트마다 [start(2), len(2), pitch, vel]
+// 형식 1(이전 판): [1, steps, channel, velocity, gate*100] + 64칸 × 128비트. 읽을 때 노트로 바꾼다
 - (void)savePattern
 {
     NSMutableData *m = [NSMutableData data];
-    const uint8_t head[5] = {1, (uint8_t)_pattern.steps, (uint8_t)_pattern.channel, _pattern.velocity,
-                             (uint8_t)lround(_pattern.gate * 100)};
-    [m appendBytes:head length:5];
-    for (int s = 0; s < vs::SeqPattern::kMaxSteps; s++) {
-        uint8_t b[16] = {};
-        for (int n = 0; n < 128; n++)
-            if (_pattern.on[(size_t)s][(size_t)n])
-                b[n / 8] |= (uint8_t)(1 << (n % 8));
-        [m appendBytes:b length:16];
+    const int count = MAX(0, MIN(_pattern.count, vs::SeqPattern::kMaxNotes));
+    const uint8_t head[6] = {2, (uint8_t)_pattern.steps, (uint8_t)_pattern.channel, _pattern.velocity, (uint8_t)(count & 0xFF),
+                             (uint8_t)(count >> 8)};
+    [m appendBytes:head length:6];
+    for (int i = 0; i < count; i++) {
+        const vs::SeqNote &n = _pattern.notes[(size_t)i];
+        const uint8_t b[6] = {(uint8_t)(n.start & 0xFF), (uint8_t)(n.start >> 8), (uint8_t)(n.len & 0xFF), (uint8_t)(n.len >> 8),
+                              n.pitch, n.vel};
+        [m appendBytes:b length:6];
     }
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     [d setObject:m forKey:kDefPattern];
@@ -744,16 +806,40 @@ static NSTextField *makeLabel(NSString *s)
 - (void)loadPattern
 {
     NSData *m = [NSUserDefaults.standardUserDefaults dataForKey:kDefPattern];
-    if (m.length != 5 + 16 * vs::SeqPattern::kMaxSteps || ((const uint8_t *)m.bytes)[0] != 1)
-        return;
     const uint8_t *p = (const uint8_t *)m.bytes;
+    const int TPS = vs::SeqPattern::kTicksPerStep;
+    if (m.length == 5 + 16 * vs::SeqPattern::kMaxSteps && p[0] == 1) {
+        _pattern.steps = MAX(1, MIN((int)p[1], vs::SeqPattern::kMaxSteps));
+        _pattern.channel = p[2] & 15;
+        _pattern.velocity = MAX(1, MIN((int)p[3], 127));
+        const int len = MAX(1, (int)lround(MAX(5, MIN((int)p[4], 98)) / 100.0 * TPS)); // 예전 gate 비율
+        _pattern.count = 0;
+        for (int s = 0; s < vs::SeqPattern::kMaxSteps; s++)
+            for (int n = 0; n < 128; n++)
+                if ((p[5 + s * 16 + n / 8] >> (n % 8)) & 1 && _pattern.count < vs::SeqPattern::kMaxNotes) {
+                    vs::SeqNote &x = _pattern.notes[(size_t)_pattern.count++];
+                    x.start = (uint16_t)(s * TPS), x.len = (uint16_t)len, x.pitch = (uint8_t)n, x.vel = _pattern.velocity;
+                }
+        return;
+    }
+    if (m.length < 6 || p[0] != 2)
+        return;
+    const int count = MIN(p[4] | (p[5] << 8), vs::SeqPattern::kMaxNotes);
+    if (m.length < 6 + (NSUInteger)count * 6)
+        return;
     _pattern.steps = MAX(1, MIN((int)p[1], vs::SeqPattern::kMaxSteps));
     _pattern.channel = p[2] & 15;
     _pattern.velocity = MAX(1, MIN((int)p[3], 127));
-    _pattern.gate = MAX(5, MIN((int)p[4], 98)) / 100.f;
-    for (int s = 0; s < vs::SeqPattern::kMaxSteps; s++)
-        for (int n = 0; n < 128; n++)
-            _pattern.on[(size_t)s][(size_t)n] = (p[5 + s * 16 + n / 8] >> (n % 8)) & 1;
+    _pattern.count = 0;
+    for (int i = 0; i < count; i++) {
+        const uint8_t *b = p + 6 + i * 6;
+        vs::SeqNote n;
+        n.start = (uint16_t)(b[0] | (b[1] << 8)), n.len = (uint16_t)(b[2] | (b[3] << 8));
+        n.pitch = b[4] & 127, n.vel = (uint8_t)MAX(1, MIN((int)b[5], 127));
+        if (n.len == 0 || n.start >= vs::SeqPattern::kMaxSteps * TPS)
+            continue;
+        _pattern.notes[(size_t)_pattern.count++] = n;
+    }
 }
 
 // MARK: - 메뉴
@@ -802,6 +888,17 @@ static NSTextField *makeLabel(NSString *s)
         it.state = [VSLanguageSetting() isEqualToString:c[0]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     langItem.submenu = langs;
+    // 컨트롤 설명(안내판, ? 도움말)의 언어는 따로 고를 수 있다: 앱과 스킨은 영어, 설명만 한국어로도
+    NSMenuItem *helpItem = [virus addItemWithTitle:L(@"설명 언어", @"Explanation Language") action:nil keyEquivalent:@""];
+    NSMenu *helps = [[NSMenu alloc] initWithTitle:L(@"설명 언어", @"Explanation Language")];
+    NSString *helpPref = [NSUserDefaults.standardUserDefaults stringForKey:kDefHelpLang] ?: @"app";
+    NSArray *helpChoices = @[ @[ @"app", L(@"앱 언어 따름", @"Same as App Language") ], @[ @"ko", @"한국어" ], @[ @"en", @"English" ] ];
+    for (NSArray *c in helpChoices) {
+        NSMenuItem *it = [helps addItemWithTitle:c[1] action:@selector(pickHelpLanguage:) keyEquivalent:@""];
+        it.representedObject = c[0];
+        it.state = [helpPref isEqualToString:c[0]] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    helpItem.submenu = helps;
     virusItem.submenu = virus;
 
     NSMenuItem *viewItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
@@ -966,6 +1063,15 @@ static NSTextField *makeLabel(NSString *s)
 }
 
 // 언어를 바꾸면 메뉴와 키보드·시퀀서 패널을 새 문구로 다시 만든다 (플러그인 화면은 그대로)
+- (void)pickHelpLanguage:(NSMenuItem *)item
+{
+    [NSUserDefaults.standardUserDefaults setObject:item.representedObject forKey:kDefHelpLang];
+    [self applyHelpText]; // TI Revive는 다음에 설명을 찾을 때 새 파일을 읽는다
+    [self buildMenu];
+    if (_view) // 안내판에 떠 있는 설명도 바로 바꾼다
+        [self reopenEditor];
+}
+
 - (void)pickLanguage:(NSMenuItem *)item
 {
     VSSetLanguageSetting(item.representedObject);

@@ -17,14 +17,22 @@ class IPlugView;
 
 namespace vs {
 
-// 시퀀서 패턴: 칸 하나 = 16분음표 하나
+// 시퀀서 노트: 시작과 길이는 틱 (16분음표 한 칸 = kTicksPerStep 틱), Logic 피아노 롤처럼 길이를 자유롭게 둔다
+struct SeqNote {
+    uint16_t start = 0, len = 0; // 틱
+    uint8_t pitch = 60, vel = 100;
+};
+
 struct SeqPattern {
     static constexpr int kMaxSteps = 64;
+    static constexpr int kTicksPerStep = 24; // 16분음표 = 24틱: 32분, 64분, 셋잇단까지 나뉜다
+    static constexpr int kMaxNotes = 1024;
     int steps = 16;
     int channel = 0;        // MIDI 채널 0..15 (Snow의 파트 1~4 = 채널 1~4)
-    float gate = 0.5f;      // 한 칸 길이 중 노트가 눌려 있는 비율
-    uint8_t velocity = 100;
-    std::array<std::bitset<128>, kMaxSteps> on{};
+    uint8_t velocity = 100; // 새 노트의 세기
+    int count = 0;
+    std::array<SeqNote, kMaxNotes> notes{};
+    int ticks() const { return steps * kTicksPerStep; }
 };
 
 enum class PluginKind { Snow, TI };
@@ -64,6 +72,7 @@ public:
     bool playing() const { return playingWanted_.load(); }
     double tempo() const { return tempoWanted_.load(); }
     int playStep() const { return playStep_.load(); } // 재생 중인 칸, 멈춤이면 -1
+    double playTick() const { return playTick_.load(); } // 재생 위치(틱), 멈춤이면 -1
 
 private:
     struct Impl;
@@ -91,6 +100,7 @@ private:
     std::atomic<double> tempoWanted_{120.0};
     std::atomic<bool> playingWanted_{false};
     std::atomic<int> playStep_{-1};
+    std::atomic<double> playTick_{-1};
 
     // 오디오 스레드 전용
     SeqPattern seq_;
@@ -103,7 +113,7 @@ private:
     struct SeqEv {
         int offset;
         bool on;
-        uint8_t pitch;
+        uint8_t pitch, vel;
     };
     std::vector<SeqEv> seqEvents_;
     double sampleRate_ = 48000;

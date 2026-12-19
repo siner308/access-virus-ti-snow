@@ -86,7 +86,7 @@ Engine::Engine()
 {
     pendingMidi_.reserve(1024), midiScratch_.reserve(1024);
     pendingParams_.reserve(1024), paramScratch_.reserve(1024);
-    seqEvents_.reserve(512);
+    seqEvents_.reserve(4 * SeqPattern::kMaxNotes); // 오디오 스레드에서 늘지 않게
     held_.fill(-1);
 }
 
@@ -343,18 +343,22 @@ void Engine::addMidi(const Msg &m, int offset)
     }
 }
 
-// 칸 경계마다 그 칸의 노트를 누르고, gate 비율이 지나면 뗀다. 블록 안 샘플 위치까지 맞춘다.
+// 노트마다 시작 시점에 누르고 길이가 지나면 뗀다 (패턴 길이로 반복). 블록 안 샘플 위치까지 맞춘다.
 void Engine::runSequencer(int n)
 {
     seqEvents_.clear();
+    auto releaseAll = [&] {
+        for (int p = 0; p < 128; p++)
+            if (held_[(size_t)p] >= 0)
+                seqEvents_.push_back({0, false, (uint8_t)p, 0}), held_[(size_t)p] = -1;
+    };
     const bool want = playingWanted_.load();
     if (!want) {
         if (seqPlaying_) { // 멈춤: 눌린 노트를 모두 뗀다
-            for (int p = 0; p < 128; p++)
-                if (held_[(size_t)p] >= 0)
-                    seqEvents_.push_back({0, false, (uint8_t)p}), held_[(size_t)p] = -1;
+            releaseAll();
             seqPlaying_ = false;
             playStep_ = -1;
+            playTick_ = -1;
         }
     } else {
         if (!seqPlaying_) {
@@ -363,46 +367,47 @@ void Engine::runSequencer(int n)
             seqChannel_ = seq_.channel;
         }
         if (seq_.channel != seqChannel_) { // 채널이 바뀌면 이전 채널 노트를 먼저 뗀다
-            for (int p = 0; p < 128; p++)
-                if (held_[(size_t)p] >= 0)
-                    seqEvents_.push_back({0, false, (uint8_t)p}), held_[(size_t)p] = -1;
-            // 이전 채널 노트 오프는 채널을 바꾸기 전에 내보낸다
+            releaseAll();
             for (auto &ev : seqEvents_)
                 addMidi({(uint8_t)(0x80 | seqChannel_), ev.pitch, 0}, ev.offset);
             seqEvents_.clear();
             seqChannel_ = seq_.channel;
         }
         seqTempo_ = tempoWanted_.load();
-        const double sps = sampleRate_ * 60.0 / seqTempo_ / 4.0; // 16분음표 하나의 샘플 수
+        const double spt = sampleRate_ * 60.0 / seqTempo_ / 4.0 / SeqPattern::kTicksPerStep; // 틱 하나의 샘플 수
         const int steps = std::max(1, std::min(seq_.steps, SeqPattern::kMaxSteps));
+        const int64_t loop = (int64_t)steps * SeqPattern::kTicksPerStep;
         const int64_t end = seqAbs_ + n;
-        // 이 블록에서 시작하는 칸들
-        int64_t k = (int64_t)std::ceil(seqAbs_ / sps);
-        for (;; k++) {
-            const int64_t at = (int64_t)std::llround(k * sps);
-            if (at >= end)
-                break;
-            if (at < seqAbs_)
+        const int count = std::max(0, std::min(seq_.count, SeqPattern::kMaxNotes));
+        for (int i = 0; i < count; i++) {
+            const SeqNote &nt = seq_.notes[(size_t)i];
+            if (nt.start >= loop || nt.len == 0 || nt.pitch > 127)
                 continue;
-            const int step = (int)(k % steps);
-            const int off = (int)(at - seqAbs_);
-            const int64_t offAt = at + std::max<int64_t>(1, (int64_t)(sps * std::max(0.05f, std::min(seq_.gate, 0.98f))));
-            for (int p = 0; p < 128; p++)
-                if (seq_.on[(size_t)step][(size_t)p]) {
-                    if (held_[(size_t)p] >= 0) // 이어지는 같은 노트: 다시 누르기 전에 뗀다
-                        seqEvents_.push_back({off, false, (uint8_t)p});
-                    seqEvents_.push_back({off, true, (uint8_t)p});
-                    held_[(size_t)p] = offAt;
-                }
-            playStep_ = step;
+            // 이 블록에 들어오는 반복 회차: 반올림 때문에 앞뒤 회차도 본다 (같은 회차가 두 블록에 걸리지 않는다)
+            const int64_t m0 = (int64_t)std::floor((seqAbs_ / spt - nt.start) / (double)loop);
+            for (int64_t m = std::max<int64_t>(0, m0 - 1); m <= m0 + 1; m++) {
+                const int64_t at = (int64_t)std::llround((double)(m * loop + nt.start) * spt);
+                if (at < seqAbs_ || at >= end)
+                    continue;
+                const int off = (int)(at - seqAbs_);
+                const int64_t len = std::min<int64_t>(nt.len, loop - nt.start); // 패턴 끝에서 자른다
+                const int64_t offAt = std::max<int64_t>(at + 1, (int64_t)std::llround((double)(m * loop + nt.start + len) * spt) - 1);
+                if (held_[nt.pitch] >= 0) // 이어지는 같은 음: 다시 누르기 전에 뗀다
+                    seqEvents_.push_back({off, false, nt.pitch, 0});
+                seqEvents_.push_back({off, true, nt.pitch, (uint8_t)std::max<int>(1, nt.vel)});
+                held_[nt.pitch] = offAt;
+            }
         }
         for (int p = 0; p < 128; p++) {
             const int64_t t = held_[(size_t)p];
             if (t >= 0 && t < end) {
-                seqEvents_.push_back({(int)std::max<int64_t>(0, t - seqAbs_), false, (uint8_t)p});
+                seqEvents_.push_back({(int)std::max<int64_t>(0, t - seqAbs_), false, (uint8_t)p, 0});
                 held_[(size_t)p] = -1;
             }
         }
+        const double tick = std::fmod(seqAbs_ / spt, (double)loop);
+        playTick_ = tick;
+        playStep_ = (int)(tick / SeqPattern::kTicksPerStep);
         seqAbs_ = end;
     }
     // 같은 위치에선 오프가 먼저 (VST3 이벤트는 샘플 위치 순서)
@@ -410,8 +415,7 @@ void Engine::runSequencer(int n)
         return a.offset != b.offset ? a.offset < b.offset : (!a.on && b.on);
     });
     for (auto &ev : seqEvents_)
-        addMidi({(uint8_t)((ev.on ? 0x90 : 0x80) | seqChannel_), ev.pitch, (uint8_t)(ev.on ? std::max<int>(1, seq_.velocity) : 0)},
-                ev.offset);
+        addMidi({(uint8_t)((ev.on ? 0x90 : 0x80) | seqChannel_), ev.pitch, ev.on ? ev.vel : (uint8_t)0}, ev.offset);
 }
 
 void Engine::processBlock(float *left, float *right, int n)
