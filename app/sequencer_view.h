@@ -29,6 +29,10 @@ typedef NS_ENUM(NSInteger, VSSeqTool) { VSSeqToolPencil = 0, VSSeqToolPointer = 
 @property(nonatomic) VSSeqTool tool;  // 왼쪽 클릭 도구
 @property(nonatomic) int snap;        // 격자 (틱, 1 = 끔)
 @property(nonatomic) int newLength;   // 새 노트의 길이 (틱): 마지막으로 만들거나 길이를 바꾼 노트를 따른다
+@property(weak) NSView *linkedView;  // 같은 가로 축을 쓰는 뷰 (오토메이션 레인): 스크롤·줌할 때 같이 다시 그린다
+- (CGFloat)xOfTick:(double)t;         // 가로 축 (오토메이션 레인이 같이 쓴다)
+- (double)tickAtX:(CGFloat)x;
+- (CGFloat)labelWidth;                // 왼쪽 음 이름 칸의 폭
 - (BOOL)setSelectedVelocity:(int)velocity; // 선택한 노트의 세기를 바꾼다. 선택이 없으면 NO
 - (void)patternReplaced;                   // 패턴을 밖에서 바꿨을 때 (지우기, 불러오기): 선택과 되돌리기를 비운다
 - (void)pushUndo;                          // 밖에서 패턴을 고치기 전에 (스텝 입력)

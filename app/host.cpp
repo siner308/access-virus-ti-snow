@@ -88,6 +88,7 @@ Engine::Engine()
     pendingParams_.reserve(1024), paramScratch_.reserve(1024);
     seqEvents_.reserve(4 * SeqPattern::kMaxNotes); // 오디오 스레드에서 늘지 않게
     held_.fill(-1);
+    autoSentId_.fill(AutoLane::kNone);
 }
 
 Engine::~Engine()
@@ -158,6 +159,7 @@ void Engine::unload()
     if (!impl_)
         return;
     stop();
+    params_.clear();
     impl_->ctl->setComponentHandler(nullptr);
     impl_->comp->terminate();
     impl_->ctl = FUnknownPtr<IEditController>();
@@ -259,6 +261,79 @@ void Engine::queueParam(uint32_t id, double value)
     std::lock_guard<std::mutex> g(lock_);
     if (pendingParams_.size() < 4096)
         pendingParams_.push_back({id, value});
+}
+
+namespace {
+std::string utf8(const String128 s16)
+{
+    String s(s16);
+    s.toMultiByte(kCP_Utf8);
+    return s.text8() ? s.text8() : "";
+}
+} // namespace
+
+const std::vector<ParamInfo> &Engine::parameters()
+{
+    if (!params_.empty() || !impl_)
+        return params_;
+    const int32 n = impl_->ctl->getParameterCount();
+    for (int32 i = 0; i < n; i++) {
+        ParameterInfo pi{};
+        if (impl_->ctl->getParameterInfo(i, pi) != kResultOk)
+            continue;
+        if (pi.flags & (ParameterInfo::kIsHidden | ParameterInfo::kIsReadOnly))
+            continue;
+        params_.push_back({pi.id, utf8(pi.title), utf8(pi.units), (int)pi.stepCount, pi.defaultNormalizedValue});
+    }
+    return params_;
+}
+
+const ParamInfo *Engine::paramInfo(uint32_t id)
+{
+    for (const ParamInfo &p : parameters())
+        if (p.id == id)
+            return &p;
+    return nullptr;
+}
+
+double Engine::paramValue(uint32_t id) { return impl_ ? impl_->ctl->getParamNormalized(id) : 0; }
+
+std::string Engine::paramText(uint32_t id, double value)
+{
+    if (!impl_)
+        return "";
+    String128 s{};
+    if (impl_->ctl->getParamStringByValue(id, value, s) != kResultOk)
+        return "";
+    return utf8(s);
+}
+
+bool Engine::paramFromText(uint32_t id, const std::string &text, double &value)
+{
+    if (!impl_)
+        return false;
+    String s(text.c_str());
+    s.toWideString(kCP_Utf8);
+    ParamValue v = 0;
+    if (impl_->ctl->getParamValueByString(id, (TChar *)s.text16(), v) != kResultOk)
+        return false;
+    value = v;
+    return true;
+}
+
+void Engine::setParam(uint32_t id, double value)
+{
+    if (!impl_)
+        return;
+    value = std::max(0.0, std::min(value, 1.0));
+    impl_->ctl->setParamNormalized(id, value);
+    queueParam(id, value);
+}
+
+void Engine::showParam(uint32_t id, double value)
+{
+    if (impl_)
+        impl_->ctl->setParamNormalized(id, std::max(0.0, std::min(value, 1.0)));
 }
 
 void Engine::setPattern(const SeqPattern &p)
@@ -365,6 +440,7 @@ void Engine::runSequencer(int n)
             seqPlaying_ = true;
             seqAbs_ = 0;
             seqChannel_ = seq_.channel;
+            autoSentId_.fill(AutoLane::kNone); // 재생을 시작하면 레인의 첫 값을 바로 보낸다
         }
         if (seq_.channel != seqChannel_) { // 채널이 바뀌면 이전 채널 노트를 먼저 뗀다
             releaseAll();
@@ -406,6 +482,7 @@ void Engine::runSequencer(int n)
             }
         }
         const double tick = std::fmod(seqAbs_ / spt, (double)loop);
+        runAutomation(tick);
         playTick_ = tick;
         playStep_ = (int)(tick / SeqPattern::kTicksPerStep);
         seqAbs_ = end;
@@ -416,6 +493,25 @@ void Engine::runSequencer(int n)
     });
     for (auto &ev : seqEvents_)
         addMidi({(uint8_t)((ev.on ? 0x90 : 0x80) | seqChannel_), ev.pitch, ev.on ? ev.vel : (uint8_t)0}, ev.offset);
+}
+
+// 블록 처음의 재생 위치에서 레인 값을 계산해 입력 파라미터로 넣는다
+void Engine::runAutomation(double tick)
+{
+    const int64_t minGap = (int64_t)(sampleRate_ * 0.02);
+    for (int l = 0; l < SeqPattern::kMaxLanes; l++) {
+        const AutoLane &lane = seq_.lanes[(size_t)l];
+        if (!lane.used())
+            continue;
+        const double v = std::max(0.0, std::min(lane.valueAt(tick), 1.0));
+        const bool fresh = autoSentId_[(size_t)l] != lane.id;
+        if (!fresh && (std::fabs(v - autoSent_[(size_t)l]) < 1.0 / 127.0 || totalSamples_ - autoSentAt_[(size_t)l] < minGap))
+            continue;
+        int32 qi = 0, pi = 0;
+        if (IParamValueQueue *q = impl_->inParams.addParameterData(lane.id, qi))
+            q->addPoint(0, v, pi);
+        autoSent_[(size_t)l] = v, autoSentAt_[(size_t)l] = totalSamples_, autoSentId_[(size_t)l] = lane.id;
+    }
 }
 
 void Engine::processBlock(float *left, float *right, int n)

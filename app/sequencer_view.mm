@@ -59,6 +59,7 @@ typedef NS_ENUM(NSInteger, VSDrag) { VSDragNone, VSDragCreate, VSDragMove, VSDra
     return _visible > 0 ? MIN(_visible, total) : total;
 }
 - (CGFloat)tickW { return (self.bounds.size.width - kLabelW) / [self visibleTicks]; }
+- (CGFloat)labelWidth { return kLabelW; }
 - (CGFloat)xOfTick:(double)t { return kLabelW + (t - _viewStart) * [self tickW]; }
 - (double)tickAtX:(CGFloat)x { return _viewStart + (x - kLabelW) / [self tickW]; }
 - (void)clampView
@@ -104,6 +105,7 @@ static NSColor *velColor(int v, BOOL sel)
 
 - (void)drawRect:(NSRect)dirty
 {
+    [_linkedView setNeedsDisplay:YES]; // 가로 스크롤·줌·되돌리기가 레인에도 보이게
     const NSRect b = self.bounds;
     const CGFloat rh = [self rowH], tw = [self tickW];
     const int total = [self totalTicks];

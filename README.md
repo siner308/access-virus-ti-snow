@@ -19,12 +19,16 @@ app/                  이 레포의 호스트 앱
   access_setup.*      Access .pkg에서 필요한 파일만 꺼내기
   keyboard_view.*     화면 건반
   sequencer_view.*    스텝 시퀀서 그리드
+  automation_view.*   피아노 롤 아래의 오토메이션 레인
+  control_server.*    로컬 제어 소켓 (virus-mcp가 붙는다)
+  mcp/                virus-mcp: Claude Code·Codex용 MCP 서버 (앱 조작, 매뉴얼 검색, 컨트롤 설명)
   lang.*              앱 문구 언어(한국어/영어)
   skin_patch.*        원본 Access 스킨의 한글 패치 (라벨을 지우고 한국어로 다시 그린 사본을 만든다)
   skin/labels-ko.tsv  한글 패치 표: 이미지, 라벨 칸, 영어, 한국어
   help/help-ko.tsv    컨트롤 설명(한국어): 무엇을 하는지, 올리고 내리면 어떻게 들리는지
   main.mm             창, 메뉴, 시작/종료 순서
 cmake/broker.cmake    libusb 정적 빌드 + broker 빌드
+cmake/mcp.cmake       virus-mcp 빌드
 patches/ti-revive/    이 앱이 TI Revive에 더한 수정 (scripts/build.sh가 서브모듈에 적용)
 scripts/skin-labels.swift, skin-labels-ko.py
                       한글 패치 표를 만드는 도구 (macOS Vision OCR로 라벨 위치를 찾고 번역을 붙인다)
@@ -37,6 +41,7 @@ Virus Standalone.app/Contents/
   MacOS/Virus Standalone      호스트
   PlugIns/TI Revive.vst3      플러그인 (앱만 쓰고 DAW에는 설치되지 않음)
   Helpers/tirevive-broker     USB broker (앱이 TIREVIVE_BROKER로 지정해 실행)
+  Helpers/virus-mcp           MCP 서버 (Claude Code·Codex가 실행한다, 아래 "Claude Code·Codex에서 다루기")
 ```
 
 ## 설치
@@ -95,6 +100,7 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 | 세기 | 노트를 골라 두면 그 노트들의 세기, 아니면 새 노트의 세기. 노트 색이 세기를 나타냅니다 (약함 청록 → 셈 빨강) |
 | 칸 (패턴 길이) | 16분음표 칸 수를 1~1024 사이에서 직접 입력하거나(Return) 목록·화살표로 고릅니다. 16칸 = 1마디. 줄이면 뒤쪽 노트는 지워지지 않고 숨었다가 다시 늘리면 돌아옵니다 |
 | 스텝 입력 | "스텝 입력"을 켜고 건반을 누르면 커서 칸에 새 노트 길이로 찍히고 그 길이만큼 넘어갑니다. 동시에 누르면 화음 |
+| 오토메이션 | 피아노 롤 아래 레인에 파라미터 값의 곡선을 그립니다 (DAW의 오토메이션처럼). 툴바 "오토메이션"에서 레인(1~8)을 고르고 파라미터를 고르거나 이름을 입력하면(Return) 지금 값으로 평평한 선이 생깁니다. 빈 곳 클릭 = 점 (격자에 맞춤), 점 끌기 = 옮기기 (⌃ = 격자 무시), 오른쪽 클릭·⌥ 클릭 = 지우기. 재생하면 그 파라미터가 곡선을 따라 움직이고 에디터 노브도 같이 움직입니다. 다른 레인의 곡선은 흐리게 보입니다. 목록에는 지금 채널의 파트 파라미터만 나옵니다. 파라미터는 플러그인이 DAW에 내보내는 자동화 파라미터와 같습니다. Virus로 가는 메시지는 레인마다 20ms에 한 번, 값이 1/127 넘게 바뀔 때만 보냅니다. 점은 패턴과 함께 저장되고 ⌘Z로 되돌릴 수 있습니다 |
 | 채널 | 건반과 시퀀서가 보내는 MIDI 채널 (Snow 파트 1~4 = 채널 1~4) |
 | 출력 레벨 | 아래 상태 줄의 "레벨": 앱이 출력 장치로 내보내는 소리의 크기(dBFS). 소리가 안 들릴 때 어디서 끊겼는지 보는 용도 |
 | 설명 언어 | Virus 메뉴 > 설명 언어: 앱 언어 따름 / 한국어 / English. 앱과 스킨은 영어로 두고 컨트롤 설명(안내판, ? 도움말)만 한국어로 볼 수 있습니다 |
@@ -105,6 +111,32 @@ TI Revive를 따로 설치해 `/Library/Application Support/Access Music/Virus T
 시퀀서가 재생 중이면 템포(BPM)와 재생 위치가 플러그인에 전달되므로, Virus의 아르페지에이터와 LFO 싱크가 시퀀서 템포를 따릅니다.
 
 플러그인 상태(패치, 멀티 설정)는 종료할 때 `~/Library/Application Support/Virus Standalone/state-*.vststate`에 저장되고 다음 실행에 복원됩니다.
+
+## Claude Code·Codex에서 다루기 (MCP)
+
+앱 안에 AI를 넣지 않고, 앱 밖의 Claude Code나 Codex가 앱을 다루도록 MCP 서버(`virus-mcp`)를 함께 넣었습니다. 등록:
+
+```bash
+claude mcp add --scope user virus -- "/Applications/Virus Standalone.app/Contents/Helpers/virus-mcp"
+```
+
+```bash
+codex mcp add virus -- "/Applications/Virus Standalone.app/Contents/Helpers/virus-mcp"
+```
+
+| 도구 | 하는 일 |
+|---|---|
+| `virus_status` | 앱 상태: 모델(Snow/TI), 템포, 재생 중인지, 패턴 칸 수, 채널, 출력 장치 |
+| `virus_list_parameters`, `virus_get_parameter`, `virus_set_parameter` | 파라미터 찾기·읽기·바꾸기. 이름은 플러그인이 DAW에 내보내는 것과 같습니다 (`[1] Filter1 Cutoff`, `[n]` = 파트). 값은 0~1 또는 화면에 보이는 값(`"40"`, `"Saw"`) |
+| `virus_play_notes`, `virus_send_midi`, `virus_all_notes_off` | 노트 연주, MIDI 보내기 (노트, 압력, CC, 피치 벤드만), 소리 끄기 |
+| `virus_get_pattern`, `virus_set_pattern`, `virus_transport` | 피아노 롤 패턴과 오토메이션 레인 읽기·쓰기, 재생·템포 |
+| `manuals_list`, `manuals_search`, `manuals_read_page` | Access 매뉴얼 PDF 찾기와 페이지 읽기 (영어로 검색) |
+| `controls_explain` | 컨트롤 설명 (한국어, `app/help/help-ko.tsv`) |
+
+- 앱 조작 도구는 앱이 실행 중일 때만 됩니다. MCP 서버는 앱이 여는 `~/Library/Application Support/Virus Standalone/control.sock`(이 사용자만 쓸 수 있는 Unix 소켓)으로 앱에 요청합니다.
+- 장비 보호: SysEx, 프로그램 체인지, 패치 저장(store) 도구는 없습니다. 파라미터·MIDI 변경은 앱이 초당 60개(한꺼번에 120개)까지만 받습니다. 시간에 따라 움직이는 값은 오토메이션 레인으로 넣습니다.
+- 소켓으로 바꾼 패턴은 ⌘Z로 되돌릴 수 있습니다.
+- 매뉴얼은 `~/Library/Application Support/Virus Standalone/Manuals/pdf/`의 PDF를 읽습니다 (Access 자료라 레포와 앱에는 들어 있지 않습니다. virus.info에서 받아 넣습니다). 처음 검색할 때 글자를 꺼내 `Manuals/cache/`에 저장하느라 십여 초 걸리고, 그다음부터는 바로 나옵니다.
 
 ## 큰 화면
 

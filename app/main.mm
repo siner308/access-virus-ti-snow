@@ -4,6 +4,8 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #import "access_setup.h"
+#import "automation_view.h"
+#import "control_server.h"
 #import "keyboard_view.h"
 #import "lang.h"
 #import "sequencer_view.h"
@@ -25,7 +27,7 @@ using namespace Steinberg;
 // 큰 화면: 원본 레이아웃의 여러 페이지를 한 창에 (TI Revive widelayout). 설정 파일의 layout-wide=on
 static bool VSWideLayout() { return vti::cc::setting("layout-wide") == "on"; }
 
-@interface VSAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, VSNoteSink, VSSequencerDelegate, NSComboBoxDelegate>
+@interface VSAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, VSNoteSink, VSSequencerDelegate, VSAutomationDelegate, NSComboBoxDelegate>
 - (BOOL)editorWantsWidth:(int)w height:(int)h;
 @end
 
@@ -138,6 +140,14 @@ static NSString *supportDir(void)
     NSPopUpButton *_channelPopup, *_snapPopup, *_toolPopup;
     NSSlider *_velSlider;
     NSMutableArray<NSArray<NSView *> *> *_groups; // 툴바 줄바꿈 배치 단위
+    VSAutomationView *_autoView;  // 피아노 롤 아래의 오토메이션 레인
+    NSPopUpButton *_lanePopup;    // 고칠 레인 (1~8)
+    NSComboBox *_paramBox;        // 레인에 붙일 파라미터 (지금 채널의 파트 것만, 입력하면 자동 완성)
+    NSButton *_laneClear;
+    std::array<double, vs::SeqPattern::kMaxLanes> _autoShown; // 재생 중 에디터 화면에 마지막으로 보인 값
+    VSControlServer *_control; // control.sock: virus-mcp(Claude Code, Codex)가 앱을 조작한다
+    double _ctlBudget;         // 제어 소켓의 파라미터·MIDI 속도 제한 (토큰, 초당 kCtlRate개씩 찬다)
+    CFAbsoluteTime _ctlBudgetAt;
     NSTimer *_timer;
 }
 
@@ -395,6 +405,7 @@ static NSString *supportDir(void)
     [_window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 30 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    [self startControl];
 }
 
 - (void)tearDownWindow
@@ -520,6 +531,25 @@ static NSTextField *makeLabel(NSString *s)
     _clearButton.controlSize = small, _clearButton.font = f;
     _clearButton.frame = NSMakeRect(0, 0, 58, 22);
 
+    // 오토메이션: 레인을 고르고 파라미터를 붙인다 (DAW처럼 재생 중에 그 파라미터가 곡선대로 움직인다)
+    _lanePopup = [NSPopUpButton new];
+    _lanePopup.controlSize = small, _lanePopup.font = f;
+    _lanePopup.frame = NSMakeRect(0, 0, 170, 22);
+    _lanePopup.target = self, _lanePopup.action = @selector(laneChanged:);
+    _paramBox = [NSComboBox new];
+    _paramBox.controlSize = small, _paramBox.font = f;
+    _paramBox.completes = YES;
+    _paramBox.numberOfVisibleItems = 20;
+    _paramBox.frame = NSMakeRect(0, 0, 220, 22);
+    _paramBox.target = self, _paramBox.action = @selector(paramChosen:);
+    _paramBox.delegate = self;
+    _paramBox.placeholderString = L(@"파라미터 (입력하면 찾기)", @"Parameter (type to search)");
+    _paramBox.toolTip = L(@"이 레인에 붙일 파라미터. 지금 채널의 파트 것만 나옵니다. 이름을 입력하고 Return",
+                          @"Parameter for this lane (the current channel's part). Type a name and press Return");
+    _laneClear = [NSButton buttonWithTitle:L(@"레인 비우기", @"Clear Lane") target:self action:@selector(clearLane:)];
+    _laneClear.controlSize = small, _laneClear.font = f;
+    [_laneClear sizeToFit];
+
     _groups = [NSMutableArray array];
     [_groups addObject:@[ _playButton ]];
     [_groups addObject:@[ makeLabel(@"BPM"), _bpmField, _bpmStepper ]];
@@ -530,6 +560,7 @@ static NSTextField *makeLabel(NSString *s)
     [_groups addObject:@[ _toolPopup ]];
     [_groups addObject:@[ _stepInput ]];
     [_groups addObject:@[ _clearButton ]];
+    [_groups addObject:@[ makeLabel(L(@"오토메이션", @"Automation")), _lanePopup, _paramBox, _laneClear ]];
     for (NSArray *g in _groups)
         for (NSView *v in g)
             [_panel addSubview:v];
@@ -541,6 +572,16 @@ static NSTextField *makeLabel(NSString *s)
     _seqView.snap = (int)_snapPopup.selectedTag;
     _seqView.tool = (VSSeqTool)_toolPopup.indexOfSelectedItem;
     [_panel addSubview:_seqView];
+
+    _autoView = [[VSAutomationView alloc] initWithFrame:NSZeroRect];
+    _autoView.delegate = self;
+    _autoView.grid = _seqView;
+    _autoView.pattern = &_pattern;
+    _seqView.linkedView = _autoView;
+    [_panel addSubview:_autoView];
+    _autoShown.fill(-1);
+    [self refreshLanes];
+    [self refreshParamBox];
 
     _kbView = [[VSKeyboardView alloc] initWithFrame:NSZeroRect];
     _kbView.sink = self;
@@ -579,7 +620,9 @@ static NSTextField *makeLabel(NSString *s)
     y += rowH + 4;
     const CGFloat gridH = 240; // 줄 수는 ⌘스크롤로 바뀌고(세로 줌) 높이는 그대로
     _seqView.frame = NSMakeRect(8, y, W - 16, gridH);
-    y += gridH + 6;
+    y += gridH + 2;
+    _autoView.frame = NSMakeRect(8, y, W - 16, 80);
+    y += 80 + 6;
     _kbView.frame = NSMakeRect(8, y, W - 16, 70);
     y += 70 + 4;
     _status.frame = NSMakeRect(8, y, W - 16, 14);
@@ -613,6 +656,8 @@ static NSTextField *makeLabel(NSString *s)
     const int s = _engine.playStep();
     _seqView.playStep = s;
     _seqView.playTick = _engine.playTick();
+    _autoView.playTick = _engine.playTick();
+    [self showAutomation];
     _playButton.title = _engine.playing() ? L(@"■ 정지", @"■ Stop") : L(@"▶ 재생", @"▶ Play");
     // 출력 레벨: 30 Hz로 최댓값을 받아 천천히 떨어뜨린다
     _level = std::max(_level * 0.85f, _engine.takeOutputPeak());
@@ -739,6 +784,10 @@ static NSTextField *makeLabel(NSString *s)
 {
     if (n.object == _stepsBox && _stepsBox.indexOfSelectedItem >= 0)
         [self setSteps:[_stepsBox.objectValueOfSelectedItem intValue]];
+    if (n.object == _paramBox && _paramBox.indexOfSelectedItem >= 0) {
+        _paramBox.stringValue = _paramBox.objectValueOfSelectedItem;
+        [self paramChosen:_paramBox];
+    }
 }
 
 // 칸 수를 바꾼다. 줄이면 뒤쪽 노트는 지우지 않고 숨긴다 (다시 늘리면 돌아온다)
@@ -762,6 +811,431 @@ static NSTextField *makeLabel(NSString *s)
     [_kbView allUp];
     _pattern.channel = (int)p.indexOfSelectedItem;
     [self sequencerPatternChanged];
+    [self refreshParamBox];
+}
+
+// MARK: - 제어 소켓 (virus-mcp)
+
+// Virus에 가는 메시지 수를 묶는다 (TI Revive: 파라미터를 너무 빨리 보내면 Virus 오디오가 멈출 수 있다)
+static const double kCtlRate = 60;  // 초당
+static const double kCtlBurst = 120; // 한꺼번에
+
+- (void)startControl
+{
+    if (_control)
+        return;
+    _ctlBudget = kCtlBurst, _ctlBudgetAt = CFAbsoluteTimeGetCurrent();
+    __weak VSAppDelegate *weak = self;
+    _control = [[VSControlServer alloc] initWithPath:[supportDir() stringByAppendingPathComponent:@"control.sock"]
+                                             handler:^NSDictionary *(NSDictionary *req, NSString **err) {
+                                                 VSAppDelegate *me = weak;
+                                                 if (!me) {
+                                                     *err = @"app is closing";
+                                                     return nil;
+                                                 }
+                                                 return [me control:req error:err];
+                                             }];
+    NSString *e = nil;
+    if (![_control start:&e])
+        NSLog(@"control socket: %@", e), _control = nil;
+}
+
+- (BOOL)spend:(double)n error:(NSString **)err
+{
+    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    _ctlBudget = MIN(kCtlBurst, _ctlBudget + (now - _ctlBudgetAt) * kCtlRate);
+    _ctlBudgetAt = now;
+    if (_ctlBudget < n) {
+        *err = [NSString stringWithFormat:@"rate limited: at most %.0f parameter/MIDI changes per second, try again shortly", kCtlRate];
+        return NO;
+    }
+    _ctlBudget -= n;
+    return YES;
+}
+
+static int intArg(NSDictionary *r, NSString *k, int def)
+{
+    id v = r[k];
+    return [v isKindOfClass:NSNumber.class] ? [v intValue] : def;
+}
+
+- (NSDictionary *)paramDict:(const vs::ParamInfo &)p
+{
+    const double v = _engine.paramValue(p.id);
+    return @{
+        @"id" : @(p.id),
+        @"title" : @(p.title.c_str()),
+        @"units" : @(p.units.c_str()),
+        @"steps" : @(p.steps),
+        @"value" : @(v),
+        @"text" : @(_engine.paramText(p.id, v).c_str())
+    };
+}
+
+- (NSDictionary *)patternDict
+{
+    NSMutableArray *notes = [NSMutableArray array];
+    for (int i = 0; i < _pattern.count; i++) {
+        const vs::SeqNote &n = _pattern.notes[(size_t)i];
+        [notes addObject:@{@"start" : @(n.start), @"len" : @(n.len), @"pitch" : @(n.pitch), @"vel" : @(n.vel)}];
+    }
+    NSMutableArray *autos = [NSMutableArray array];
+    for (int l = 0; l < vs::SeqPattern::kMaxLanes; l++) {
+        const vs::AutoLane &lane = _pattern.lanes[(size_t)l];
+        if (lane.id == vs::AutoLane::kNone)
+            continue;
+        NSMutableArray *pts = [NSMutableArray array];
+        for (int i = 0; i < lane.count; i++)
+            [pts addObject:@{@"tick" : @(lane.pts[(size_t)i].tick), @"value" : @(lane.pts[(size_t)i].value)}];
+        [autos addObject:@{@"lane" : @(l + 1), @"id" : @(lane.id), @"title" : paramTitle(_engine, lane.id), @"points" : pts}];
+    }
+    return @{
+        @"steps" : @(_pattern.steps),
+        @"channel" : @(_pattern.channel + 1),
+        @"tempo" : @(_engine.tempo()),
+        @"ticksPerStep" : @(vs::SeqPattern::kTicksPerStep),
+        @"notes" : notes,
+        @"automation" : autos
+    };
+}
+
+- (BOOL)resolveParam:(id)idOrTitle into:(uint32_t *)out error:(NSString **)err
+{
+    if ([idOrTitle isKindOfClass:NSNumber.class]) {
+        if (!_engine.paramInfo([idOrTitle unsignedIntValue])) {
+            *err = [NSString stringWithFormat:@"no parameter with id %@", idOrTitle];
+            return NO;
+        }
+        *out = [idOrTitle unsignedIntValue];
+        return YES;
+    }
+    if ([idOrTitle isKindOfClass:NSString.class])
+        for (const vs::ParamInfo &p : _engine.parameters())
+            if ([idOrTitle caseInsensitiveCompare:@(p.title.c_str())] == NSOrderedSame) {
+                *out = p.id;
+                return YES;
+            }
+    *err = [NSString stringWithFormat:@"unknown parameter %@ (use params to look up ids or exact titles)", idOrTitle];
+    return NO;
+}
+
+- (NSDictionary *)control:(NSDictionary *)r error:(NSString **)err
+{
+    NSString *cmd = [r[@"cmd"] isKindOfClass:NSString.class] ? r[@"cmd"] : @"";
+    if (!_engine.loaded() && ![cmd isEqualToString:@"status"]) {
+        *err = @"the plug-in is not loaded yet";
+        return nil;
+    }
+    if ([cmd isEqualToString:@"status"]) {
+        const std::string dev = vs::AudioOutput::deviceName(_audio.device());
+        return @{
+            @"loaded" : @(_engine.loaded()),
+            @"model" : _kind == vs::PluginKind::Snow ? @"Snow" : @"TI",
+            @"parts" : @(_kind == vs::PluginKind::Snow ? 4 : 16),
+            @"tempo" : @(_engine.tempo()),
+            @"playing" : @(_engine.playing()),
+            @"playTick" : @(_engine.playTick()),
+            @"steps" : @(_pattern.steps),
+            @"channel" : @(_pattern.channel + 1),
+            @"outputDevice" : @(dev.c_str()),
+            @"sampleRate" : @(_audio.sampleRate())
+        };
+    }
+    if ([cmd isEqualToString:@"params"]) {
+        NSString *filter = [r[@"filter"] isKindOfClass:NSString.class] ? r[@"filter"] : @"";
+        const int part = intArg(r, @"part", 0), limit = MAX(1, intArg(r, @"limit", 200));
+        NSString *prefix = part > 0 ? [NSString stringWithFormat:@"[%d] ", part] : nil;
+        NSMutableArray *out = [NSMutableArray array];
+        int total = 0;
+        for (const vs::ParamInfo &p : _engine.parameters()) {
+            NSString *t = @(p.title.c_str());
+            if (prefix && ![t hasPrefix:prefix])
+                continue;
+            if (filter.length && [t rangeOfString:filter options:NSCaseInsensitiveSearch].location == NSNotFound)
+                continue;
+            if (total++ < limit)
+                [out addObject:[self paramDict:p]];
+        }
+        return @{@"params" : out, @"total" : @(total)};
+    }
+    if ([cmd isEqualToString:@"get_param"] || [cmd isEqualToString:@"set_param"]) {
+        uint32_t pid = 0;
+        // "id"는 요청 번호라서 파라미터는 "param"(번호) 또는 "title"(정확한 이름)로 받는다
+        if (![self resolveParam:r[@"param"] ?: r[@"title"] into:&pid error:err])
+            return nil;
+        if ([cmd isEqualToString:@"set_param"]) {
+            double v = 0;
+            if ([r[@"text"] isKindOfClass:NSString.class]) {
+                if (!_engine.paramFromText(pid, [r[@"text"] UTF8String], v)) {
+                    *err = [NSString stringWithFormat:@"the plug-in does not understand the value \"%@\" for this parameter", r[@"text"]];
+                    return nil;
+                }
+            } else if ([r[@"value"] isKindOfClass:NSNumber.class]) {
+                v = [r[@"value"] doubleValue];
+            } else {
+                *err = @"give value (0..1) or text";
+                return nil;
+            }
+            if (![self spend:1 error:err])
+                return nil;
+            _engine.setParam(pid, v);
+        }
+        return [self paramDict:*_engine.paramInfo(pid)];
+    }
+    if ([cmd isEqualToString:@"midi"]) {
+        const int st = intArg(r, @"status", 0), d1 = intArg(r, @"d1", 0), d2 = intArg(r, @"d2", 0);
+        const int type = st & 0xF0;
+        if (st < 0x80 || st > 0xEF || (type != 0x80 && type != 0x90 && type != 0xA0 && type != 0xB0 && type != 0xD0 && type != 0xE0)) {
+            *err = @"only note off/on, poly pressure, control change, channel pressure and pitch bend are allowed";
+            return nil;
+        }
+        if (![self spend:1 error:err])
+            return nil;
+        _engine.sendMidi((uint8_t)st, (uint8_t)(d1 & 127), (uint8_t)(d2 & 127));
+        return @{};
+    }
+    if ([cmd isEqualToString:@"notes"]) {
+        const int ch = MAX(1, MIN(intArg(r, @"channel", _pattern.channel + 1), 16)) - 1;
+        NSArray *notes = [r[@"notes"] isKindOfClass:NSArray.class] ? r[@"notes"] : @[];
+        if (notes.count > 256) {
+            *err = @"at most 256 notes per call";
+            return nil;
+        }
+        if (![self spend:notes.count error:err])
+            return nil;
+        vs::Engine *e = &_engine;
+        int scheduled = 0;
+        for (NSDictionary *n in notes) {
+            if (![n isKindOfClass:NSDictionary.class])
+                continue;
+            const int pitch = intArg(n, @"pitch", -1), vel = MAX(1, MIN(intArg(n, @"velocity", 100), 127));
+            if (pitch < 0 || pitch > 127)
+                continue;
+            const double start = MAX(0, MIN([n[@"start_ms"] doubleValue], 60000)) / 1000.0;
+            const double dur = MAX(10, MIN(n[@"duration_ms"] ? [n[@"duration_ms"] doubleValue] : 400, 30000)) / 1000.0;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(start * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                e->sendMidi((uint8_t)(0x90 | ch), (uint8_t)pitch, (uint8_t)vel);
+            });
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((start + dur) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                e->sendMidi((uint8_t)(0x80 | ch), (uint8_t)pitch, 0);
+            });
+            scheduled++;
+        }
+        return @{@"scheduled" : @(scheduled)};
+    }
+    if ([cmd isEqualToString:@"all_notes_off"]) {
+        const int ch = intArg(r, @"channel", 0);
+        for (int c = 0; c < 16; c++)
+            if (ch == 0 || ch == c + 1)
+                _engine.allNotesOff(c);
+        return @{};
+    }
+    if ([cmd isEqualToString:@"get_pattern"])
+        return [self patternDict];
+    if ([cmd isEqualToString:@"set_pattern"])
+        return [self setPatternFrom:r error:err];
+    if ([cmd isEqualToString:@"transport"]) {
+        if ([r[@"tempo"] isKindOfClass:NSNumber.class]) {
+            _engine.setTempo([r[@"tempo"] doubleValue]);
+            [self showTempo:_engine.tempo()];
+            [NSUserDefaults.standardUserDefaults setDouble:_engine.tempo() forKey:kDefTempo];
+        }
+        if ([r[@"play"] isKindOfClass:NSNumber.class] && [r[@"play"] boolValue] != _engine.playing())
+            [self togglePlay];
+        return @{@"playing" : @(_engine.playing()), @"tempo" : @(_engine.tempo())};
+    }
+    *err = [NSString stringWithFormat:@"unknown command %@", cmd];
+    return nil;
+}
+
+// 주어진 것만 바꾼다: steps, channel, notes(전부 교체), automation(주어진 레인만 교체, 빈 points = 레인 비우기)
+- (NSDictionary *)setPatternFrom:(NSDictionary *)r error:(NSString **)err
+{
+    vs::SeqPattern np = _pattern;
+    const int TPS = vs::SeqPattern::kTicksPerStep;
+    if ([r[@"steps"] isKindOfClass:NSNumber.class])
+        np.steps = MAX(1, MIN([r[@"steps"] intValue], vs::SeqPattern::kMaxSteps));
+    if ([r[@"channel"] isKindOfClass:NSNumber.class])
+        np.channel = MAX(1, MIN([r[@"channel"] intValue], 16)) - 1;
+    const int maxTick = vs::SeqPattern::kMaxSteps * TPS;
+    if ([r[@"notes"] isKindOfClass:NSArray.class]) {
+        NSArray *notes = r[@"notes"];
+        if (notes.count > vs::SeqPattern::kMaxNotes) {
+            *err = [NSString stringWithFormat:@"at most %d notes", vs::SeqPattern::kMaxNotes];
+            return nil;
+        }
+        np.count = 0;
+        for (NSDictionary *n in notes) {
+            if (![n isKindOfClass:NSDictionary.class])
+                continue;
+            vs::SeqNote x;
+            const int start = intArg(n, @"start", -1), len = intArg(n, @"len", TPS), pitch = intArg(n, @"pitch", -1);
+            if (start < 0 || start >= maxTick || pitch < 0 || pitch > 127 || len <= 0)
+                continue;
+            x.start = (uint16_t)start, x.len = (uint16_t)MIN(len, maxTick - start), x.pitch = (uint8_t)pitch;
+            x.vel = (uint8_t)MAX(1, MIN(intArg(n, @"vel", intArg(n, @"velocity", np.velocity)), 127));
+            np.notes[(size_t)np.count++] = x;
+        }
+    }
+    if ([r[@"automation"] isKindOfClass:NSArray.class]) {
+        for (NSDictionary *a in r[@"automation"]) {
+            if (![a isKindOfClass:NSDictionary.class])
+                continue;
+            int lane = intArg(a, @"lane", 0) - 1;
+            uint32_t pid = 0;
+            if (![self resolveParam:a[@"id"] ?: a[@"title"] into:&pid error:err])
+                return nil;
+            if (lane < 0) // 레인을 안 주면: 이미 그 파라미터를 쓰는 레인, 없으면 빈 레인
+                for (int l = 0; l < vs::SeqPattern::kMaxLanes && lane < 0; l++)
+                    if (np.lanes[(size_t)l].id == pid)
+                        lane = l;
+            if (lane < 0)
+                for (int l = 0; l < vs::SeqPattern::kMaxLanes && lane < 0; l++)
+                    if (np.lanes[(size_t)l].id == vs::AutoLane::kNone)
+                        lane = l;
+            if (lane < 0 || lane >= vs::SeqPattern::kMaxLanes) {
+                *err = @"no free automation lane (8 lanes); give lane 1..8 to replace one";
+                return nil;
+            }
+            NSArray *pts = [a[@"points"] isKindOfClass:NSArray.class] ? a[@"points"] : @[];
+            vs::AutoLane l;
+            if (pts.count == 0) {
+                np.lanes[(size_t)lane] = l; // 비우기
+                continue;
+            }
+            l.id = pid;
+            for (NSDictionary *p in pts) {
+                if (![p isKindOfClass:NSDictionary.class] || l.count >= vs::AutoLane::kMaxPoints)
+                    continue;
+                const int tick = MAX(0, MIN(intArg(p, @"tick", 0), maxTick - 1));
+                double v = [p[@"value"] isKindOfClass:NSNumber.class] ? [p[@"value"] doubleValue] : 0;
+                if ([p[@"text"] isKindOfClass:NSString.class] && !_engine.paramFromText(pid, [p[@"text"] UTF8String], v)) {
+                    *err = [NSString stringWithFormat:@"the plug-in does not understand the value \"%@\"", p[@"text"]];
+                    return nil;
+                }
+                l.pts[(size_t)l.count++] = {(uint16_t)tick, (float)MAX(0, MIN(v, 1))};
+            }
+            std::stable_sort(l.pts.begin(), l.pts.begin() + l.count, [](const vs::AutoPoint &x, const vs::AutoPoint &y) { return x.tick < y.tick; });
+            np.lanes[(size_t)lane] = l;
+        }
+    }
+    [_seqView pushUndo]; // ⌘Z로 되돌릴 수 있다
+    _pattern = np;
+    [_seqView patternReplaced];
+    [_channelPopup selectItemAtIndex:_pattern.channel];
+    _stepsBox.stringValue = [NSString stringWithFormat:@"%d", _pattern.steps];
+    _stepsStepper.integerValue = _pattern.steps;
+    [self refreshLanes];
+    [self refreshParamBox];
+    [self sequencerPatternChanged];
+    _seqView.needsDisplay = YES;
+    _autoView.needsDisplay = YES;
+    return [self patternDict];
+}
+
+// MARK: - 오토메이션
+
+// 재생 중: 레인 값을 에디터 화면에도 보여 준다 (소리는 오디오 스레드가 이미 바꿨다)
+- (void)showAutomation
+{
+    const double t = _engine.playTick();
+    for (int l = 0; l < vs::SeqPattern::kMaxLanes; l++) {
+        const vs::AutoLane &lane = _pattern.lanes[(size_t)l];
+        if (t < 0 || !lane.used()) {
+            _autoShown[(size_t)l] = -1;
+            continue;
+        }
+        const double v = lane.valueAt(t);
+        if (std::fabs(v - _autoShown[(size_t)l]) >= 1.0 / 254.0) {
+            _engine.showParam(lane.id, v);
+            _autoShown[(size_t)l] = v;
+        }
+    }
+}
+
+static NSString *paramTitle(vs::Engine &e, uint32_t id)
+{
+    const vs::ParamInfo *pi = e.paramInfo(id);
+    return pi ? @(pi->title.c_str()) : [NSString stringWithFormat:@"#%u", id];
+}
+
+- (void)refreshLanes
+{
+    const NSInteger sel = MAX(0, _lanePopup.indexOfSelectedItem);
+    [_lanePopup removeAllItems];
+    for (int l = 0; l < vs::SeqPattern::kMaxLanes; l++) {
+        const vs::AutoLane &lane = _pattern.lanes[(size_t)l];
+        NSString *name = lane.id == vs::AutoLane::kNone ? L(@"(비어 있음)", @"(empty)") : paramTitle(_engine, lane.id);
+        [_lanePopup addItemWithTitle:[NSString stringWithFormat:@"%d: %@", l + 1, name]];
+    }
+    [_lanePopup selectItemAtIndex:sel];
+    _autoView.lane = (int)sel;
+    const vs::AutoLane &cur = _pattern.lanes[(size_t)sel];
+    _paramBox.stringValue = cur.id == vs::AutoLane::kNone ? @"" : paramTitle(_engine, cur.id);
+}
+
+// 지금 채널의 파트 파라미터만 ("[2] ..." = 파트 2). TI는 파트가 16개라 목록이 너무 길어진다
+- (void)refreshParamBox
+{
+    [_paramBox removeAllItems];
+    NSString *prefix = [NSString stringWithFormat:@"[%d] ", _pattern.channel + 1];
+    NSMutableArray *items = [NSMutableArray array];
+    for (const vs::ParamInfo &p : _engine.parameters()) {
+        NSString *t = @(p.title.c_str());
+        if ([t hasPrefix:prefix] || ![t hasPrefix:@"["])
+            [items addObject:t];
+    }
+    [_paramBox addItemsWithObjectValues:items];
+}
+
+- (void)laneChanged:(NSPopUpButton *)p { [self refreshLanes]; }
+
+- (void)paramChosen:(NSComboBox *)b
+{
+    NSString *want = b.stringValue;
+    for (const vs::ParamInfo &p : _engine.parameters())
+        if ([want isEqualToString:@(p.title.c_str())]) {
+            [self assignLaneParam:p.id];
+            return;
+        }
+}
+
+- (void)assignLaneParam:(uint32_t)paramId
+{
+    const int l = (int)MAX(0, _lanePopup.indexOfSelectedItem);
+    vs::AutoLane &lane = _pattern.lanes[(size_t)l];
+    if (lane.id == paramId)
+        return;
+    [_seqView pushUndo];
+    lane.id = paramId;
+    // 지금 값으로 평평한 선을 하나 그어 둔다: 점을 끌어 바로 모양을 만들 수 있게
+    const float v = (float)_engine.paramValue(paramId);
+    lane.count = 2;
+    lane.pts[0] = {0, v};
+    lane.pts[1] = {(uint16_t)MAX(0, _pattern.ticks() - 1), v};
+    [self refreshLanes];
+    [self automationChanged];
+}
+
+- (void)clearLane:(id)sender
+{
+    const int l = (int)MAX(0, _lanePopup.indexOfSelectedItem);
+    [_seqView pushUndo];
+    _pattern.lanes[(size_t)l] = vs::AutoLane{};
+    [self refreshLanes];
+    [self automationChanged];
+}
+
+- (void)automationChanged
+{
+    [self sequencerPatternChanged];
+    _autoView.needsDisplay = YES;
+}
+
+- (NSString *)automationValueText:(uint32_t)param value:(double)v
+{
+    const std::string t = _engine.paramText(param, v);
+    return t.empty() ? [NSString stringWithFormat:@"%.0f%%", v * 100] : @(t.c_str());
 }
 
 - (void)velChanged:(NSSlider *)s
@@ -806,6 +1280,7 @@ static NSTextField *makeLabel(NSString *s)
     _seqView.needsDisplay = YES;
 }
 
+// 형식 4: 형식 3 + 레인 수 + 레인마다 [id(4), count(2)] + 점마다 [tick(2), value×65535(2)] (오토메이션)
 // 패턴 저장 형식 3: [3, steps(2바이트), channel, velocity, count(2바이트)] + 노트마다 [start(2), len(2), pitch, vel] (리틀 엔디언)
 // 형식 2: [2, steps, channel, velocity, count(2)] + 노트 (칸 수가 1바이트였다)
 // 형식 1(이전 판): [1, steps, channel, velocity, gate*100] + 64칸 × 128비트. 읽을 때 노트로 바꾼다
@@ -813,7 +1288,7 @@ static NSTextField *makeLabel(NSString *s)
 {
     NSMutableData *m = [NSMutableData data];
     const int count = MAX(0, MIN(_pattern.count, vs::SeqPattern::kMaxNotes));
-    const uint8_t head[7] = {3, (uint8_t)(_pattern.steps & 0xFF), (uint8_t)(_pattern.steps >> 8), (uint8_t)_pattern.channel,
+    const uint8_t head[7] = {4, (uint8_t)(_pattern.steps & 0xFF), (uint8_t)(_pattern.steps >> 8), (uint8_t)_pattern.channel,
                              _pattern.velocity, (uint8_t)(count & 0xFF), (uint8_t)(count >> 8)};
     [m appendBytes:head length:7];
     for (int i = 0; i < count; i++) {
@@ -821,6 +1296,20 @@ static NSTextField *makeLabel(NSString *s)
         const uint8_t b[6] = {(uint8_t)(n.start & 0xFF), (uint8_t)(n.start >> 8), (uint8_t)(n.len & 0xFF), (uint8_t)(n.len >> 8),
                               n.pitch, n.vel};
         [m appendBytes:b length:6];
+    }
+    const uint8_t lanes = vs::SeqPattern::kMaxLanes;
+    [m appendBytes:&lanes length:1];
+    for (const vs::AutoLane &l : _pattern.lanes) {
+        const int c = MAX(0, MIN(l.count, vs::AutoLane::kMaxPoints));
+        const uint8_t h[6] = {(uint8_t)(l.id & 0xFF), (uint8_t)(l.id >> 8), (uint8_t)(l.id >> 16), (uint8_t)(l.id >> 24),
+                              (uint8_t)(c & 0xFF), (uint8_t)(c >> 8)};
+        [m appendBytes:h length:6];
+        for (int i = 0; i < c; i++) {
+            const uint16_t v = (uint16_t)std::lround(MAX(0, MIN(1, l.pts[(size_t)i].value)) * 65535);
+            const uint8_t b[4] = {(uint8_t)(l.pts[(size_t)i].tick & 0xFF), (uint8_t)(l.pts[(size_t)i].tick >> 8), (uint8_t)(v & 0xFF),
+                                  (uint8_t)(v >> 8)};
+            [m appendBytes:b length:4];
+        }
     }
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     [d setObject:m forKey:kDefPattern];
@@ -849,9 +1338,9 @@ static NSTextField *makeLabel(NSString *s)
                 }
         return;
     }
-    if (m.length < 6 || (p[0] != 2 && p[0] != 3))
+    if (m.length < 6 || (p[0] != 2 && p[0] != 3 && p[0] != 4))
         return;
-    const bool v3 = p[0] == 3;
+    const bool v3 = p[0] >= 3;
     const NSUInteger hl = v3 ? 7 : 6; // 머리 길이
     if (m.length < hl)
         return;
@@ -872,6 +1361,21 @@ static NSTextField *makeLabel(NSString *s)
         if (n.len == 0 || n.start >= vs::SeqPattern::kMaxSteps * TPS)
             continue;
         _pattern.notes[(size_t)_pattern.count++] = n;
+    }
+    if (p[0] < 4)
+        return;
+    NSUInteger at = hl + (NSUInteger)count * 6;
+    if (at >= m.length)
+        return;
+    const int lanes = MIN((int)p[at++], vs::SeqPattern::kMaxLanes);
+    for (int l = 0; l < lanes && at + 6 <= m.length; l++) {
+        vs::AutoLane &lane = _pattern.lanes[(size_t)l];
+        lane.id = (uint32_t)p[at] | ((uint32_t)p[at + 1] << 8) | ((uint32_t)p[at + 2] << 16) | ((uint32_t)p[at + 3] << 24);
+        const int c = MIN(p[at + 4] | (p[at + 5] << 8), vs::AutoLane::kMaxPoints);
+        at += 6;
+        lane.count = 0;
+        for (int i = 0; i < c && at + 4 <= m.length; i++, at += 4)
+            lane.pts[(size_t)lane.count++] = {(uint16_t)(p[at] | (p[at + 1] << 8)), (p[at + 2] | (p[at + 3] << 8)) / 65535.0f};
     }
 }
 
@@ -1175,6 +1679,7 @@ static NSTextField *makeLabel(NSString *s)
 {
     if (_duplicate)
         return;
+    [_control stop];
     [self savePattern];
     _engine.setPlaying(false);
     [self saveState];
