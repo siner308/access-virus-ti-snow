@@ -159,7 +159,7 @@ claude mcp add --scope user au -- "/Applications/Virus Standalone.app/Contents/H
 - rack마다 작업 프로세스가 따로 돕니다. Intel 전용 플러그인은 그 프로세스를 Rosetta(`arch -x86_64`)로 띄우므로 `au-mcp`는 arm64+x86_64로 빌드됩니다. 플러그인이 죽어도 MCP 서버는 살아 있고 그 rack만 닫힙니다.
 - `au_save_preset`의 기본 위치는 `~/Library/Audio/Presets/<제조사>/<플러그인>/`이라 Logic의 같은 플러그인 프리셋 메뉴에서 그 소리를 불러올 수 있습니다.
 - 창을 그리는 코드에서 죽는 오래된 플러그인(예: Rosetta Logic 안의 Drumazon 1.6)도 창 없이 띄우면 소리는 냅니다.
-- 다만 Drumazon 1.6은 창 없이 띄우면 MIDI 노트로 악기를 치지 않습니다. 호스트가 재생 중일 때 내장 패턴만 돌기 때문에, 악기 하나를 솔로로 두고 `host_playing: true`로 렌더해 첫 타격을 원샷으로 받아 쓰는 식으로 씁니다.
+- Drumazon 1.6이 MIDI 노트로 악기를 치지 않으면 등록되지 않은 데모 상태입니다 (D16 키 파일이 없으면 "Internal Sequencer mode is permanently on": 노트는 패턴을 시작할 뿐입니다). 창과는 상관없습니다. 등록 전에는 악기 하나를 솔로로 두고 `host_playing: true`로 렌더해 내장 패턴의 첫 타격을 원샷으로 받아 쓸 수 있습니다.
 
 ### Logic·GarageBand에서 (DAW 안의 Virus)
 
