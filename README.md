@@ -130,6 +130,7 @@ codex mcp add virus -- "/Applications/Virus Standalone.app/Contents/Helpers/viru
 |---|---|
 | `virus_status` | 앱 상태: 모델(Snow/TI), 템포, 재생 중인지, 패턴 칸 수, 채널, 출력 장치 |
 | `virus_list_parameters`, `virus_get_parameter`, `virus_set_parameter` | 파라미터 찾기·읽기·바꾸기. 이름은 플러그인이 DAW에 내보내는 것과 같습니다 (`[1] Filter1 Cutoff`, `[n]` = 파트). 값은 0~1 또는 화면에 보이는 값(`"40"`, `"Saw"`) |
+| `virus_list_named`, `virus_set_named` | 패치의 모든 파라미터를 경로로 (`Oscillator 1/Mode`, `Unison/Mode`, `Delay/Clock`). DAW 자동화 목록에 없는 페이지 B와 메뉴까지 됩니다. 값은 원래 숫자(min..max) 또는 보이는 글자(`"HyperSaw"`). 글로벌 설정과 멀티 라우팅은 막아 둡니다. DAW 안의 플러그인(Logic 등)에서만 |
 | `virus_play_notes`, `virus_send_midi`, `virus_all_notes_off` | 노트 연주, MIDI 보내기 (노트, 압력, CC, 피치 벤드만), 소리 끄기 |
 | `virus_get_pattern`, `virus_set_pattern`, `virus_transport` | 피아노 롤 패턴과 오토메이션 레인 읽기·쓰기, 재생·템포 |
 | `manuals_list`, `manuals_search`, `manuals_read_page` | Access 매뉴얼 PDF 찾기와 페이지 읽기 (영어로 검색) |

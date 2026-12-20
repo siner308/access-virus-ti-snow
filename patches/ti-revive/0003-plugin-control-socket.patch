@@ -15,10 +15,92 @@ index 168f1fe9..bb9ac65b 100644
  # package that carries the bundle carries it (the Windows MSI lists it: native/packaging/windows/native.wxs); made from
  # docs/controller-cc.md by scripts/chart-pdf.py
 diff --git a/native/plugin/source/virusplugin.cpp b/native/plugin/source/virusplugin.cpp
-index 4d9a8b62..82facf63 100644
+index 4d9a8b62..6f2802cc 100644
 --- a/native/plugin/source/virusplugin.cpp
 +++ b/native/plugin/source/virusplugin.cpp
-@@ -1355,6 +1355,17 @@ tresult PLUGIN_API VirusPlugin::initialize(FUnknown *context)
+@@ -1349,12 +1349,99 @@ static ModuleInitializer g_factory_runloop_init([] {
+ static ModuleTerminator g_factory_runloop_exit([] { g_factory_runloop = nullptr; });
+ #endif
+ 
++#ifdef __APPLE__
++// Virus Standalone: every device parameter by path for the control socket (vscontrol.h), page B and the menus too.
++// Writes go through ui_set like a change in the editor (host automation for automatable ones, else the edit-buffer
++// message the editor sends). Refused: globals (part "none": settings that outlive a power cycle, AGENTS.md rule 2),
++// the multi's part routing, "Original Patch" (E209) and editor-only/meta entries.
++static bool vs_named_writable(const Parameter &p)
++{
++    return p.part != "none" && !p.meta && p.type.empty() && p.group.rfind("Multi", 0) != 0 &&
++           p.group != "Single Patchmanagement" && p.path.find("Original Patch") == std::string::npos;
++}
++
++vs::NamedAccess VirusPlugin::vs_named_access()
++{
++    auto fill = [this](const Parameter &p, int part) {
++        vs::NamedParam n;
++        n.path = p.path;
++        n.scope = p.part;
++        n.min = p.min;
++        n.max = p.max;
++        n.value = ui_value(p.path, p.part == "none" ? -1 : part);
++        n.text = value_text(p, n.value);
++        if (auto vl = dev_.valuelists.find(p.valuelist); vl != dev_.valuelists.end() && p.max - p.min < 48)
++            for (int v = p.min; v <= p.max; v++)
++                n.options.push_back(value_text(p, v));
++        return n;
++    };
++    vs::NamedAccess a;
++    a.list = [this, fill](int part) {
++        std::vector<vs::NamedParam> out;
++        for (const Parameter &p : dev_.parameters)
++            if (vs_named_writable(p))
++                out.push_back(fill(p, part));
++        return out;
++    };
++    a.set = [this, fill](const std::string &path, int part, const std::string &text, int value, vs::NamedParam &out,
++                         std::string &err) {
++        const Parameter *p = dev_.find(path);
++        if (!p) // case-insensitive, as typed by a person or a model
++            for (const Parameter &q : dev_.parameters)
++                if (strcasecmp(q.path.c_str(), path.c_str()) == 0) {
++                    p = &q;
++                    break;
++                }
++        if (!p) {
++            err = "unknown parameter path \"" + path + "\" (see named_params)";
++            return false;
++        }
++        if (!vs_named_writable(*p)) {
++            err = "\"" + p->path + "\" is a global or routing setting: change it on the Virus or in the editor";
++            return false;
++        }
++        if (!text.empty()) {
++            // the text as shown first ("+0" is the entry "+0", not the raw 0), then the value list or a number
++            value = -1;
++            for (int v = p->min; v <= p->max && value < 0; v++)
++                if (value_text(*p, v) == text)
++                    value = v;
++            if (value < 0)
++                value = dev_.value_of(p->path, text);
++            if (value < 0) {
++                err = "\"" + text + "\" is not a value of " + p->path;
++                return false;
++            }
++        }
++        if (value < p->min || value > p->max) {
++            err = p->path + " takes " + std::to_string(p->min) + ".." + std::to_string(p->max);
++            return false;
++        }
++        ui_set(p->path, part, value);
++        out = fill(*p, part);
++        return true;
++    };
++    return a;
++}
++#endif
++
+ tresult PLUGIN_API VirusPlugin::initialize(FUnknown *context)
+ {
+     tresult r = SingleComponentEffect::initialize(context);
      if (r != kResultOk)
          return r;
      reset_members();
@@ -31,12 +113,12 @@ index 4d9a8b62..82facf63 100644
 +            if (vs_midi_.size() < 512)
 +                vs_midi_.push_back({a, b, c});
 +        },
-+        type_ == DeviceType::Snow ? "Snow" : "TI");
++        type_ == DeviceType::Snow ? "Snow" : "TI", vs_named_access());
 +#endif
      // the host's UI thread (initialize runs there): knob moves -> host edits, window open or not (gesture_timer_)
      auto tick = [this] {
          gesture_timer_ran_.store(true, std::memory_order_relaxed);
-@@ -1711,6 +1722,9 @@ void VirusPlugin::reset_members()
+@@ -1711,6 +1798,9 @@ void VirusPlugin::reset_members()
  
  tresult PLUGIN_API VirusPlugin::terminate()
  {
@@ -46,7 +128,7 @@ index 4d9a8b62..82facf63 100644
      gestures_.flush([this](uint32_t id) { gesture_end(id, vti::GestureLog::Virus); });
      note_probe_flush();
      shutdown();
-@@ -2572,6 +2586,24 @@ tresult PLUGIN_API VirusPlugin::process(ProcessData &data)
+@@ -2572,6 +2662,24 @@ tresult PLUGIN_API VirusPlugin::process(ProcessData &data)
              }
          }
      }
@@ -72,7 +154,7 @@ index 4d9a8b62..82facf63 100644
      // stays before the notes, so a note starts with the new values (insertion sort: stable, no allocation on the
      // audio thread, and the events come nearly in order)
 diff --git a/native/plugin/source/virusplugin.h b/native/plugin/source/virusplugin.h
-index bbaccc18..15851ff5 100644
+index bbaccc18..58f7fa1a 100644
 --- a/native/plugin/source/virusplugin.h
 +++ b/native/plugin/source/virusplugin.h
 @@ -32,6 +32,10 @@
@@ -86,11 +168,12 @@ index bbaccc18..15851ff5 100644
  #include "device/dumppacer.h"
  #include "device/startprogress.h"
  #include "device/userrom.h"
-@@ -1133,6 +1137,11 @@ private:
+@@ -1133,6 +1137,12 @@ private:
      std::string dm_output_path(int which) const;
      bool od_changes_only_ = false; // outdelay-changes.on: not all 16 at every Play/Stop (E373)
      HeldNotes held_notes_;          // process() records, setActive(false) releases (heldnotes.h)
 +#ifdef __APPLE__
++    vs::NamedAccess vs_named_access();             // the socket's named parameters (virusplugin.cpp)
 +    std::unique_ptr<vs::PluginControl> vs_control_; // Virus Standalone: local control socket (vscontrol.h)
 +#endif
 +    std::mutex vs_midi_mu_;                          // MIDI from the control socket, taken by process() (try_lock)
@@ -100,15 +183,15 @@ index bbaccc18..15851ff5 100644
      std::chrono::steady_clock::time_point od_next_{};
 diff --git a/native/plugin/source/vscontrol.h b/native/plugin/source/vscontrol.h
 new file mode 100644
-index 00000000..0ac54bb3
+index 00000000..36b518df
 --- /dev/null
 +++ b/native/plugin/source/vscontrol.h
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,42 @@
 +// vscontrol.h - Virus Standalone: a local control socket in the plug-in, so virus-mcp (Claude Code, Codex) can set
 +// parameters by name and play notes while the plug-in runs in a DAW (Logic, GarageBand...). macOS only.
 +// ~/Library/Application Support/Virus Standalone/plugin.sock (0600), one JSON object per line, the same protocol as
 +// the app's control.sock: status, params, get_param {param|title}, set_param {param|title, value|text}, midi, notes,
-+// all_notes_off. Parameter changes go through beginEdit/performEdit/endEdit, so the host sees them like a knob move
++// all_notes_off, named_params {part, filter, limit}, set_named {path, part, value|text}. Parameter changes go through beginEdit/performEdit/endEdit, so the host sees them like a knob move
 +// (and records them as automation when its automation is in write mode). No SysEx, no program change, no store.
 +// Not started when the Virus Standalone app hosts the plug-in (it has its own socket, VS_STANDALONE_HOST) or when
 +// another instance already serves the socket.
@@ -117,16 +200,30 @@ index 00000000..0ac54bb3
 +#include <functional>
 +#include <memory>
 +#include <string>
++#include <vector>
 +
 +namespace Steinberg::Vst { class EditController; }
 +
 +namespace vs {
++// Every parameter of the device by its path ("Unison/Mode", "Oscillator 1/Model"): page B and the menus too, which
++// the host's automation list (and so params/set_param) leaves out. The plug-in fills these in (virusplugin.cpp).
++struct NamedParam {
++    std::string path, scope, text;     // scope: the XML's part attribute ("none" = global, else per part)
++    int min = 0, max = 127, value = 0;
++    std::vector<std::string> options;  // a value list's texts, index = value - min (empty: a number)
++};
++struct NamedAccess {
++    std::function<std::vector<NamedParam>(int part)> list; // part 0-based
++    // set `path` of `part` (0-based) to `value`, or to `text` when not empty; false + err when refused or unknown
++    std::function<bool(const std::string &path, int part, const std::string &text, int value, NamedParam &out,
++                       std::string &err)> set;
++};
 +struct PluginControlState;
 +class PluginControl {
 +public:
 +    // `midi` queues one channel message for the audio thread; called from any thread
 +    PluginControl(Steinberg::Vst::EditController *ctl, std::function<void(uint8_t, uint8_t, uint8_t)> midi,
-+                  std::string model);
++                  std::string model, NamedAccess named = {});
 +    ~PluginControl(); // stops the socket; call on the thread that runs the controller (the host's UI thread)
 +private:
 +    std::shared_ptr<PluginControlState> s_;
@@ -134,10 +231,10 @@ index 00000000..0ac54bb3
 +} // namespace vs
 diff --git a/native/plugin/source/vscontrol.mm b/native/plugin/source/vscontrol.mm
 new file mode 100644
-index 00000000..71de8a02
+index 00000000..dd7da803
 --- /dev/null
 +++ b/native/plugin/source/vscontrol.mm
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,479 @@
 +// vscontrol.mm - see vscontrol.h
 +#import <Foundation/Foundation.h>
 +#include "vscontrol.h"
@@ -164,6 +261,7 @@ index 00000000..71de8a02
 +    bool alive = true;                  // false after the destructor: no more controller calls
 +    EditController *ctl = nullptr;      // used on the main thread only, while alive
 +    std::function<void(uint8_t, uint8_t, uint8_t)> midi;
++    NamedAccess named;
 +    std::string model, path;
 +    int fd = -1;
 +    std::set<int> conns;
@@ -335,6 +433,67 @@ index 00000000..71de8a02
 +        }
 +        return param_dict(c, id);
 +    }
++    if ([cmd isEqualToString:@"named_params"] || [cmd isEqualToString:@"set_named"]) {
++        if (!s.named.list || !s.named.set) {
++            *err = @"this plug-in build has no named parameters";
++            return nil;
++        }
++        const int part = iarg(r, @"part", 1) - 1; // 1-based like the parts on screen
++        if (part < 0 || part > 15) {
++            *err = @"part must be 1-16";
++            return nil;
++        }
++        auto dict = [](const NamedParam &p, bool opts) {
++            NSMutableDictionary *d = [@{
++                @"path" : @(p.path.c_str()),
++                @"scope" : @(p.scope.c_str()),
++                @"min" : @(p.min),
++                @"max" : @(p.max),
++                @"value" : @(p.value),
++                @"text" : @(p.text.c_str())
++            } mutableCopy];
++            if (opts && !p.options.empty()) {
++                NSMutableArray *o = [NSMutableArray array];
++                for (auto &t : p.options)
++                    [o addObject:@(t.c_str())];
++                d[@"options"] = o;
++            }
++            return d;
++        };
++        if ([cmd isEqualToString:@"named_params"]) {
++            NSString *filter = [r[@"filter"] isKindOfClass:NSString.class] ? r[@"filter"] : @"";
++            const int limit = std::max(1, iarg(r, @"limit", 300));
++            NSMutableArray *out = [NSMutableArray array];
++            int total = 0;
++            for (auto &p : s.named.list(part)) {
++                if (filter.length && [@(p.path.c_str()) rangeOfString:filter options:NSCaseInsensitiveSearch].location == NSNotFound)
++                    continue;
++                if (total++ < limit)
++                    [out addObject:dict(p, filter.length > 0)]; // value lists only for a narrowed list (size)
++            }
++            return @{@"params" : out, @"total" : @(total)};
++        }
++        NSString *path = [r[@"path"] isKindOfClass:NSString.class] ? r[@"path"] : nil;
++        if (!path.length) {
++            *err = @"path is required (see named_params)";
++            return nil;
++        }
++        NSString *text = [r[@"text"] isKindOfClass:NSString.class] ? r[@"text"] : nil;
++        if (!text && ![r[@"value"] isKindOfClass:NSNumber.class]) {
++            *err = @"give value (a raw number in min..max) or text (a value list entry)";
++            return nil;
++        }
++        if (!spend(s, 1, err))
++            return nil;
++        NamedParam out;
++        std::string e;
++        if (!s.named.set(path.UTF8String, part, text ? std::string(text.UTF8String) : std::string(), iarg(r, @"value", 0),
++                         out, e)) {
++            *err = @(e.c_str());
++            return nil;
++        }
++        return dict(out, true);
++    }
 +    if ([cmd isEqualToString:@"midi"]) {
 +        const int st = iarg(r, @"status", 0), type = st & 0xF0;
 +        if (st < 0x80 || st > 0xEF || (type != 0x80 && type != 0x90 && type != 0xA0 && type != 0xB0 && type != 0xD0 && type != 0xE0)) {
@@ -475,7 +634,8 @@ index 00000000..71de8a02
 +    }
 +}
 +
-+PluginControl::PluginControl(EditController *ctl, std::function<void(uint8_t, uint8_t, uint8_t)> midi, std::string model)
++PluginControl::PluginControl(EditController *ctl, std::function<void(uint8_t, uint8_t, uint8_t)> midi, std::string model,
++                             NamedAccess named)
 +{
 +    if (getenv("VS_STANDALONE_HOST")) // the Virus Standalone app hosts us and has its own control.sock
 +        return;
@@ -511,6 +671,7 @@ index 00000000..71de8a02
 +    s_->ctl = ctl;
 +    s_->midi = std::move(midi);
 +    s_->model = std::move(model);
++    s_->named = std::move(named);
 +    s_->path = path;
 +    s_->fd = fd;
 +    s_->budget_at = CFAbsoluteTimeGetCurrent();
@@ -541,6 +702,7 @@ index 00000000..71de8a02
 +    s_->alive = false;
 +    s_->ctl = nullptr;
 +    s_->midi = nullptr;
++    s_->named = {};
 +    shutdown(s_->fd, SHUT_RDWR); // wakes accept()
 +    close(s_->fd);
 +    for (int c : s_->conns) {

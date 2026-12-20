@@ -177,6 +177,28 @@ static NSArray *toolList(void)
                    @"text": @{@"type": @"string", @"description": @"Display value, instead of value."}},
                  @[@"id"]),
              NO),
+        tool(@"virus_list_named", @"List all Virus parameters by path",
+             @"Every patch parameter of a part by its path (\"Oscillator 1/Model\", \"Unison/Mode\", \"Delay/Clock\"), "
+             @"including page B and the menus that virus_list_parameters (the host's automation list) leaves out. "
+             @"Each item: path, scope, min, max, value (raw), text; with a filter also options (the value list's texts). "
+             @"Globals and the multi's routing are not listed. Only while the plug-in runs in a DAW (TI Revive AU/VST3 "
+             @"with the Virus Standalone patches), not in the Virus Standalone app.",
+             obj(@{@"part": @{@"type": @"integer", @"minimum": @1, @"maximum": @16, @"description": @"Part (default 1)."},
+                   @"filter": @{@"type": @"string", @"description": @"Case-insensitive substring of the path."},
+                   @"limit": @{@"type": @"integer", @"minimum": @1, @"description": @"Max items (default 300)."}},
+                 nil),
+             YES),
+        tool(@"virus_set_named", @"Set a Virus parameter by path",
+             @"Set one patch parameter of a part by path (see virus_list_named), as the editor would: give value (raw, "
+             @"min..max) or text (one of its options, e.g. \"HyperSaw\"). Refuses globals and routing. Edits the "
+             @"current patch only, rate-limited like virus_set_parameter; nothing is stored to the synth. Only while "
+             @"the plug-in runs in a DAW.",
+             obj(@{@"path": @{@"type": @"string", @"description": @"Parameter path, e.g. \"Unison/Mode\"."},
+                   @"part": @{@"type": @"integer", @"minimum": @1, @"maximum": @16, @"description": @"Part (default 1)."},
+                   @"value": @{@"type": @"integer", @"description": @"Raw value in min..max."},
+                   @"text": @{@"type": @"string", @"description": @"An option text, instead of value."}},
+                 @[@"path"]),
+             NO),
         tool(@"virus_play_notes", @"Play notes",
              [@"Play notes now on one MIDI channel, e.g. to audition a sound or a short phrase. Each note: pitch (MIDI "
               @"0-127, 60 = middle C), velocity (1-127, default 100), start_ms (offset from now, default 0), "
@@ -294,7 +316,8 @@ static NSDictionary<NSString *, NSString *> *appCommands(void)
     return @{@"virus_status": @"status", @"virus_list_parameters": @"params", @"virus_get_parameter": @"get_param",
              @"virus_set_parameter": @"set_param", @"virus_play_notes": @"notes", @"virus_send_midi": @"midi",
              @"virus_all_notes_off": @"all_notes_off", @"virus_get_pattern": @"get_pattern",
-             @"virus_set_pattern": @"set_pattern", @"virus_transport": @"transport"};
+             @"virus_set_pattern": @"set_pattern", @"virus_transport": @"transport",
+             @"virus_list_named": @"named_params", @"virus_set_named": @"set_named"};
 }
 
 // 앱도 같은 검사를 하지만, 앱까지 가기 전에 모델이 고칠 수 있게 분명한 이유를 돌려준다
