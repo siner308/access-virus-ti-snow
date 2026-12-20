@@ -2,9 +2,16 @@
 # install-au.sh - TI Revive Audio Unit(이 레포의 수정 포함: virus-mcp 제어 소켓)을 빌드해 이 사용자에게 설치한다.
 # Logic Pro, GarageBand에서 Virus를 쓰면서 Claude Code·Codex(virus-mcp)로 파라미터를 이름으로 바꿀 수 있다.
 #   AU_KINDS: snow(기본) / ti / "snow ti"   결과: ~/Library/Audio/Plug-Ins/Components/TI Revive*.component
+#   AU_UNIVERSAL=1: arm64와 x86_64를 함께 (Rosetta로 연 Logic에서도 뜬다)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD="${BUILD_DIR:-$ROOT/build/au}"
+# AU_UNIVERSAL=1: Intel 사본도 넣는다 (Logic을 Rosetta로 열어 Intel 전용 플러그인과 함께 쓸 때)
+if [ "${AU_UNIVERSAL:-0}" = 1 ]; then
+    export ARCH="arm64;x86_64"
+    BUILD="${BUILD_DIR:-$ROOT/build/au-universal}"
+else
+    BUILD="${BUILD_DIR:-$ROOT/build/au}"
+fi
 DEST="$HOME/Library/Audio/Plug-Ins/Components"
 targets=()
 for k in ${AU_KINDS:-snow}; do
