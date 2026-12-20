@@ -14,7 +14,7 @@ for k in ${AU_KINDS:-snow}; do
         *) echo "AU_KINDS: snow 또는 ti" >&2; exit 1 ;;
     esac
 done
-BUILD_DIR="$BUILD" TARGETS="${targets[*]}" EXTRA_CMAKE="-DVS_BUILD_AU=ON" "$ROOT/scripts/build.sh"
+BUILD_DIR="$BUILD" TARGETS="${targets[*]} vs_broker" EXTRA_CMAKE="-DVS_BUILD_AU=ON" "$ROOT/scripts/build.sh"
 IDENTITY="${CODESIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development/ {print $2; exit}')}"
 IDENTITY="${IDENTITY:--}"
 mkdir -p "$DEST"
@@ -32,5 +32,11 @@ for t in "${targets[@]}"; do
     ditto "$src" "$DEST/$name.component"
     echo "installed: $DEST/$name.component"
 done
+# 플러그인은 USB를 맡는 브로커를 띄워야 한다: 관리자 설치 없이 이 사용자 폴더에 둔다 (패치 0003이 여기서 찾는다)
+SUP="$HOME/Library/Application Support/Virus Standalone"
+mkdir -p "$SUP"
+install -m 755 "$BUILD/broker/mac/tirevive-broker" "$SUP/tirevive-broker"
+codesign --force --sign "$IDENTITY" "$SUP/tirevive-broker"
+echo "broker: $SUP/tirevive-broker"
 # Audio Unit 목록을 다시 읽게 한다 (Logic은 다음 실행 때 플러그인 관리자에서 검사한다)
 killall -9 AudioComponentRegistrar 2>/dev/null || true

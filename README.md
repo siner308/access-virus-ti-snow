@@ -148,6 +148,7 @@ codex mcp add virus -- "/Applications/Virus Standalone.app/Contents/Helpers/viru
 - `~/Library/Audio/Plug-Ins/Components/TI Revive (Snow).component`가 설치됩니다 (`AU_KINDS="snow ti"`면 TI용도). Logic에서 소프트웨어 악기 트랙에 "TI Revive (Snow)"를 넣습니다.
 - 플러그인이 `~/Library/Application Support/Virus Standalone/plugin.sock`을 엽니다. `virus-mcp`는 앱의 `control.sock`이 없으면 이 소켓에 붙습니다 (`virus_status`의 `host`가 `"plugin"`).
 - DAW 안에서는 상태, 파라미터(이름으로 찾기·읽기·바꾸기), 노트·MIDI만 됩니다. 패턴과 재생은 DAW의 것이라 DAW용 MCP로 다룹니다. 여기서 바꾼 파라미터는 손으로 노브를 돌린 것처럼 DAW에 전달되고, DAW 오토메이션이 쓰기 모드면 기록됩니다.
+- 플러그인이 띄우는 USB 브로커도 함께 `~/Library/Application Support/Virus Standalone/tirevive-broker`에 설치됩니다 (관리자 권한 없이).
 - 플러그인은 Access 파일을 시스템 위치에 더해 이 앱의 폴더(`~/Library/Application Support/Virus Standalone/Access`)에서도 찾습니다. 앱에서 한 번 설정했으면 DAW에서 따로 설치할 것이 없습니다.
 - Virus는 한 번에 한 프로그램만 쓸 수 있어서, DAW에서 쓰는 동안에는 이 앱을 끄세요. 트랙 여러 개에 플러그인을 넣으면 처음 연 것 하나만 소켓을 엽니다.
 - 매뉴얼은 `~/Library/Application Support/Virus Standalone/Manuals/pdf/`의 PDF를 읽습니다 (Access 자료라 레포와 앱에는 들어 있지 않습니다. virus.info에서 받아 넣습니다). 처음 검색할 때 글자를 꺼내 `Manuals/cache/`에 저장하느라 십여 초 걸리고, 그다음부터는 바로 나옵니다.

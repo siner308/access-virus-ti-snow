@@ -576,3 +576,31 @@ index 1348167c..1e2550d5 100644
  #else
      // TI Revive's Linux installer writes the folder it installed the Access software to (any Wine prefix): a DAW
      // started from the desktop does not see WINEPREFIX
+diff --git a/native/src/device/broker.cpp b/native/src/device/broker.cpp
+index 77a83885..5226e0bd 100644
+--- a/native/src/device/broker.cpp
++++ b/native/src/device/broker.cpp
+@@ -203,6 +203,9 @@ static bool io_all(intptr_t fd, void *p, size_t n, bool wr)
+     return true;
+ }
+ 
++#ifdef __APPLE__
++#include <pwd.h>
++#endif
+ #ifdef __APPLE__
+ // macOS has no socket activation: like TI Revive's libVirusUSB, start the installed broker when nobody answers. Started
+ // from the DAW's process tree it runs in the user's GUI session; no inherited descriptors (it must not keep our sockets
+@@ -212,6 +215,13 @@ static bool start_broker(int slot)
+     const char *path = getenv("TIREVIVE_BROKER");
+     if (!path || !*path)
+         path = "/Library/Application Support/TI Revive/tirevive-broker";
++    // Virus Standalone: scripts/install-au.sh puts the broker in the app's folder of the user (no admin install)
++    static std::string vs_broker;
++    if (access(path, X_OK) && !getenv("TIREVIVE_BROKER"))
++        if (const passwd *pw = getpwuid(getuid()); pw && pw->pw_dir) {
++            vs_broker = std::string(pw->pw_dir) + "/Library/Application Support/Virus Standalone/tirevive-broker";
++            path = vs_broker.c_str();
++        }
+     if (access(path, X_OK))
+         return false;
+     posix_spawnattr_t at;
