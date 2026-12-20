@@ -150,14 +150,15 @@ claude mcp add --scope user au -- "/Applications/Virus Standalone.app/Contents/H
 | 도구 | 하는 일 |
 |---|---|
 | `au_list` | 설치된 AU 악기·이펙트 (네이티브와 Intel 전용 모두) |
-| `au_rack_open`, `au_rack_close`, `au_racks` | 악기 하나 + 이펙트 체인("rack")을 띄우고 닫기 |
+| `au_rack_open`, `au_rack_close`, `au_racks` | 악기 하나 + 이펙트 체인("rack")을 띄우고 닫기 (`arch`로 arm64/x86_64 워커를 고를 수 있다) |
 | `au_params`, `au_set` | 파라미터 읽기·바꾸기 (id 또는 이름, 플러그인 단위 값·표시 문자열·0~1) |
 | `au_presets`, `au_load_preset`, `au_save_preset` | 팩토리 프리셋, `.aupreset` 불러오기·저장 |
-| `au_render` | 노트(박 단위)와 CC를 넣어 체인 출력을 24비트 WAV로 렌더 |
+| `au_render` | 노트(박 단위)와 CC를 넣어 체인 출력을 24비트 WAV로 렌더. 호스트 트랜스포트는 기본으로 "멈춤"으로 알린다 (`host_playing`으로 바꾼다) |
 
 - rack마다 작업 프로세스가 따로 돕니다. Intel 전용 플러그인은 그 프로세스를 Rosetta(`arch -x86_64`)로 띄우므로 `au-mcp`는 arm64+x86_64로 빌드됩니다. 플러그인이 죽어도 MCP 서버는 살아 있고 그 rack만 닫힙니다.
 - `au_save_preset`의 기본 위치는 `~/Library/Audio/Presets/<제조사>/<플러그인>/`이라 Logic의 같은 플러그인 프리셋 메뉴에서 그 소리를 불러올 수 있습니다.
 - 창을 그리는 코드에서 죽는 오래된 플러그인(예: Rosetta Logic 안의 Drumazon 1.6)도 창 없이 띄우면 소리는 냅니다.
+- 다만 Drumazon 1.6은 창 없이 띄우면 MIDI 노트로 악기를 치지 않습니다. 호스트가 재생 중일 때 내장 패턴만 돌기 때문에, 악기 하나를 솔로로 두고 `host_playing: true`로 렌더해 첫 타격을 원샷으로 받아 쓰는 식으로 씁니다.
 
 ### Logic·GarageBand에서 (DAW 안의 Virus)
 

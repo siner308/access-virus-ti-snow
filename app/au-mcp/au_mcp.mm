@@ -724,7 +724,9 @@ static id handle(NSString *cmd, NSDictionary *a, NSString **error)
         const bool isInstrument = [slots.front().code hasPrefix:@"aumu"] || [slots.front().code hasPrefix:@"aumf"];
         size_t ei = 0;
         sampleTime = 0;
-        playing = true;
+        // 기본은 "멈춤"으로 알린다: 내장 패턴 시퀀서가 있는 플러그인(Drumazon 등)은 호스트가 재생 중이면
+        // 자기 패턴을 같이 돌려 버린다. 템포는 멈춤이어도 알려 주므로 딜레이 싱크 같은 건 그대로 맞는다.
+        playing = [a[@"host_playing"] boolValue];
         for (size_t pos = 0; pos < total; pos += kSlice) {
             const UInt32 n = (UInt32)std::min<size_t>(kSlice, total - pos);
             while (ei < ev.size() && ev[ei].sample < pos + n) {
@@ -1007,7 +1009,11 @@ static NSArray *tools(void)
              @"AUMatrixReverb, AUHipass, AULowpass...) are always available.",
              obj(@{@"instrument": @{@"type": @"string"},
                    @"effects": @{@"type": @"array", @"items": @{@"type": @"string"}},
-                   @"sample_rate": @{@"type": @"number", @"description": @"Default 48000."}},
+                   @"sample_rate": @{@"type": @"number", @"description": @"Default 48000."},
+                   @"arch": @{@"type": @"string", @"enum": @[@"arm64", @"x86_64"],
+                              @"description": @"Force the worker architecture. x86_64 loads an Intel-only plug-in "
+                                              @"directly under Rosetta instead of through macOS's out-of-process "
+                                              @"bridge (use it if the plug-in ignores notes)."}},
                  @[@"instrument"]),
              NO),
         tool(@"au_rack_close", @"Close a rack and its worker process.", obj(@{@"rack": rack}, @[@"rack"]), NO),
@@ -1055,11 +1061,14 @@ static NSArray *tools(void)
              @"60 = C3 in Logic's naming), velocity, start_beat, length_beats, channel (default 1); cc: beat, "
              @"controller, value, channel. tempo (BPM, also reported to tempo-synced plug-ins), length_beats or seconds "
              @"(default: up to the last note off), tail_seconds (default 2), normalize_db (scale the peak to this, e.g. "
-             @"-1; otherwise left as is unless it would clip). Returns peak/RMS levels.",
+             @"-1; otherwise left as is unless it would clip). The host transport is reported as stopped unless host_playing "
+             @"is true: plug-ins with their own pattern sequencer (Drumazon, some arpeggiators) would otherwise play "
+             @"their pattern too; tempo is reported either way. Returns peak/RMS levels.",
              obj(@{@"rack": rack, @"out": @{@"type": @"string", @"description": @"Absolute path ending in .wav."},
                    @"tempo": @{@"type": @"number"}, @"length_beats": @{@"type": @"number"},
                    @"seconds": @{@"type": @"number"}, @"tail_seconds": @{@"type": @"number"},
                    @"normalize_db": @{@"type": @"number"},
+                   @"host_playing": @{@"type": @"boolean", @"description": @"Report the host transport as playing (default false)."},
                    @"notes": @{@"type": @"array",
                                @"items": obj(@{@"pitch": @{@"type": @"integer"}, @"velocity": @{@"type": @"integer"},
                                                @"start_beat": @{@"type": @"number"}, @"length_beats": @{@"type": @"number"},
@@ -1116,6 +1125,10 @@ static id callTool(NSString *name, NSDictionary *a, NSString **error)
         for (NSDictionary *c in chain)
             if (![c[@"archs"] containsObject:arch])
                 arch = [c[@"archs"] firstObject];
+        // arch를 고르면 그걸로: 네이티브 호스트에서 macOS가 Intel 플러그인을 프로세스 밖(AUHostingService)으로
+        // 다리 놓아 띄우면 MIDI가 안 들어가는 플러그인이 있다. x86_64로 띄우면 Rosetta 안에서 직접 로드한다.
+        if ([a[@"arch"] isEqual:@"arm64"] || [a[@"arch"] isEqual:@"x86_64"])
+            arch = a[@"arch"];
         for (NSDictionary *c in chain)
             if (![c[@"archs"] containsObject:arch]) {
                 *error = [NSString stringWithFormat:@"%@ and %@ need different architectures; they cannot share a rack",
