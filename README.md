@@ -22,13 +22,14 @@ app/                  이 레포의 호스트 앱
   automation_view.*   피아노 롤 아래의 오토메이션 레인
   control_server.*    로컬 제어 소켓 (virus-mcp가 붙는다)
   mcp/                virus-mcp: Claude Code·Codex용 MCP 서버 (앱 조작, 매뉴얼 검색, 컨트롤 설명)
+  au-mcp/             au-mcp: 다른 Audio Unit(Sylenth1, Drumazon 등)을 창 없이 다루는 MCP 서버
   lang.*              앱 문구 언어(한국어/영어)
   skin_patch.*        원본 Access 스킨의 한글 패치 (라벨을 지우고 한국어로 다시 그린 사본을 만든다)
   skin/labels-ko.tsv  한글 패치 표: 이미지, 라벨 칸, 영어, 한국어
   help/help-ko.tsv    컨트롤 설명(한국어): 무엇을 하는지, 올리고 내리면 어떻게 들리는지
   main.mm             창, 메뉴, 시작/종료 순서
 cmake/broker.cmake    libusb 정적 빌드 + broker 빌드
-cmake/mcp.cmake       virus-mcp 빌드
+cmake/mcp.cmake       virus-mcp, au-mcp 빌드
 patches/ti-revive/    이 앱이 TI Revive에 더한 수정 (scripts/build.sh가 서브모듈에 적용): 0003은 플러그인 안의 제어 소켓
 scripts/skin-labels.swift, skin-labels-ko.py
                       한글 패치 표를 만드는 도구 (macOS Vision OCR로 라벨 위치를 찾고 번역을 붙인다)
@@ -42,6 +43,7 @@ Virus Standalone.app/Contents/
   PlugIns/TI Revive.vst3      플러그인 (앱만 쓰고 DAW에는 설치되지 않음)
   Helpers/tirevive-broker     USB broker (앱이 TIREVIVE_BROKER로 지정해 실행)
   Helpers/virus-mcp           MCP 서버 (Claude Code·Codex가 실행한다, 아래 "Claude Code·Codex에서 다루기")
+  Helpers/au-mcp              다른 AU 플러그인용 MCP 서버 (아래 "다른 플러그인 (au-mcp)")
 ```
 
 ## 설치
@@ -136,6 +138,26 @@ codex mcp add virus -- "/Applications/Virus Standalone.app/Contents/Helpers/viru
 - 앱 조작 도구는 앱이 실행 중일 때만 됩니다. MCP 서버는 앱이 여는 `~/Library/Application Support/Virus Standalone/control.sock`(이 사용자만 쓸 수 있는 Unix 소켓)으로 앱에 요청합니다.
 - 장비 보호: SysEx, 프로그램 체인지, 패치 저장(store) 도구는 없습니다. 파라미터·MIDI 변경은 앱이 초당 60개(한꺼번에 120개)까지만 받습니다. 시간에 따라 움직이는 값은 오토메이션 레인으로 넣습니다.
 - 소켓으로 바꾼 패턴은 ⌘Z로 되돌릴 수 있습니다.
+
+### 다른 플러그인 (au-mcp)
+
+Virus 말고도 이 Mac에 설치된 Audio Unit 악기와 이펙트(Sylenth1, Drumazon, Apple의 AUDistortion·AUNBandEQ 등)를 Claude Code·Codex에서 다루는 MCP 서버 `au-mcp`도 함께 들어 있습니다. 플러그인 창은 열지 않습니다.
+
+```bash
+claude mcp add --scope user au -- "/Applications/Virus Standalone.app/Contents/Helpers/au-mcp"
+```
+
+| 도구 | 하는 일 |
+|---|---|
+| `au_list` | 설치된 AU 악기·이펙트 (네이티브와 Intel 전용 모두) |
+| `au_rack_open`, `au_rack_close`, `au_racks` | 악기 하나 + 이펙트 체인("rack")을 띄우고 닫기 |
+| `au_params`, `au_set` | 파라미터 읽기·바꾸기 (id 또는 이름, 플러그인 단위 값·표시 문자열·0~1) |
+| `au_presets`, `au_load_preset`, `au_save_preset` | 팩토리 프리셋, `.aupreset` 불러오기·저장 |
+| `au_render` | 노트(박 단위)와 CC를 넣어 체인 출력을 24비트 WAV로 렌더 |
+
+- rack마다 작업 프로세스가 따로 돕니다. Intel 전용 플러그인은 그 프로세스를 Rosetta(`arch -x86_64`)로 띄우므로 `au-mcp`는 arm64+x86_64로 빌드됩니다. 플러그인이 죽어도 MCP 서버는 살아 있고 그 rack만 닫힙니다.
+- `au_save_preset`의 기본 위치는 `~/Library/Audio/Presets/<제조사>/<플러그인>/`이라 Logic의 같은 플러그인 프리셋 메뉴에서 그 소리를 불러올 수 있습니다.
+- 창을 그리는 코드에서 죽는 오래된 플러그인(예: Rosetta Logic 안의 Drumazon 1.6)도 창 없이 띄우면 소리는 냅니다.
 
 ### Logic·GarageBand에서 (DAW 안의 Virus)
 

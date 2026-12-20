@@ -33,6 +33,7 @@ ARCHS=$(lipo -archs "$APP/Contents/MacOS/Virus Standalone" | tr ' ' '+')
 sign() { codesign --force --timestamp --options runtime --sign "$ID" "$@"; }
 sign "$APP/Contents/Helpers/tirevive-broker"
 sign "$APP/Contents/Helpers/virus-mcp"
+sign "$APP/Contents/Helpers/au-mcp"
 sign "$APP/Contents/PlugIns/TI Revive.vst3"
 sign --entitlements "$ROOT/app/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"

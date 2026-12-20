@@ -67,7 +67,7 @@ target_link_libraries(VirusStandalone PRIVATE sdk_hosting vticore
 set_target_properties(VirusStandalone PROPERTIES
     OUTPUT_NAME "${VS_APP_NAME}"
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist)
-add_dependencies(VirusStandalone VirusTINative vs_broker vs_mcp)
+add_dependencies(VirusStandalone VirusTINative vs_broker vs_mcp vs_au_mcp)
 # 마이크 권한 문구의 언어별 번역 (macOS 시스템 언어를 따른다)
 foreach(_lang en ko)
     target_sources(VirusStandalone PRIVATE app/${_lang}.lproj/InfoPlist.strings)
@@ -94,7 +94,8 @@ set_property(TARGET VirusStandalone APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/app/help/help-ko.tsv
     # 헬퍼만 바뀌어도 다시 링크해 번들 안의 사본을 바꾼다 (POST_BUILD는 앱이 링크될 때만 돈다)
     ${VS_BROKER}
-    $<TARGET_FILE:vs_mcp>)
+    $<TARGET_FILE:vs_mcp>
+    $<TARGET_FILE:vs_au_mcp>)
 
 # 플러그인과 broker를 앱 번들 안에 넣고 서명한다. VS_CODESIGN_IDENTITY가 "-"면 ad-hoc 서명:
 # ad-hoc은 빌드마다 서명이 바뀌어 macOS가 마이크 권한을 매번 다시 묻는다 (scripts/build.sh가 개발 인증서를 찾아 넘긴다)
@@ -107,6 +108,7 @@ add_custom_command(TARGET VirusStandalone POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${VS_VST3_PACKAGE}" "${_app}/Contents/PlugIns/TI Revive.vst3"
     COMMAND ${CMAKE_COMMAND} -E copy "${VS_BROKER}" "${_app}/Contents/Helpers/tirevive-broker"
     COMMAND ${CMAKE_COMMAND} -E copy "${VS_MCP}" "${_app}/Contents/Helpers/virus-mcp"
+    COMMAND ${CMAKE_COMMAND} -E copy "${VS_AU_MCP}" "${_app}/Contents/Helpers/au-mcp"
     # 함께 배포하는 것들의 라이선스 (Resources/Licenses)
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_app}/Contents/Resources/Licenses"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/app/THIRD-PARTY-NOTICES.txt" "${_app}/Contents/Resources/Licenses/THIRD-PARTY-NOTICES.txt"
@@ -116,6 +118,7 @@ add_custom_command(TARGET VirusStandalone POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy "${_tirevive}/native/external/vst3sdk/vstgui4/LICENSE" "${_app}/Contents/Resources/Licenses/VSTGUI-LICENSE.txt"
     COMMAND codesign --force --sign ${VS_CODESIGN_IDENTITY} "${_app}/Contents/Helpers/tirevive-broker"
     COMMAND codesign --force --sign ${VS_CODESIGN_IDENTITY} "${_app}/Contents/Helpers/virus-mcp"
+    COMMAND codesign --force --sign ${VS_CODESIGN_IDENTITY} "${_app}/Contents/Helpers/au-mcp"
     COMMAND codesign --force --deep --sign ${VS_CODESIGN_IDENTITY} "${_app}/Contents/PlugIns/TI Revive.vst3"
     COMMAND codesign --force --sign ${VS_CODESIGN_IDENTITY} "${_app}"
     VERBATIM)
