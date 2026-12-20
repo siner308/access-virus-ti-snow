@@ -2,6 +2,7 @@
 # build.sh - Virus Standalone.app을 빌드한다 (결과: build/app/Virus Standalone.app)
 #   필요: Xcode(또는 Command Line Tools), cmake, ninja (brew install cmake ninja)
 #   BUILD_DIR로 빌드 폴더를 바꿀 수 있다 (기본: 레포의 build/app)
+#   TARGETS(빌드할 타깃, 기본 VirusStandalone)와 EXTRA_CMAKE(cmake 옵션 더하기)는 scripts/install-au.sh가 쓴다
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${BUILD_DIR:-$ROOT/build/app}"
@@ -33,6 +34,7 @@ esac
 ICON="${APP_ICON-$ROOT/local/AppIcon.icns}"
 [ -n "$ICON" ] && [ -f "$ICON" ] || ICON=""
 cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="${ARCH:-$(uname -m)}" \
-    -DCMAKE_OSX_SYSROOT="$SDK" -DVS_CODESIGN_IDENTITY="$IDENTITY" -DVS_APP_ICON="$ICON" "${MAP[@]}"
-cmake --build "$BUILD" --target VirusStandalone
-echo "built: $BUILD/Virus Standalone.app"
+    -DCMAKE_OSX_SYSROOT="$SDK" -DVS_CODESIGN_IDENTITY="$IDENTITY" -DVS_APP_ICON="$ICON" "${MAP[@]}" ${EXTRA_CMAKE:-}
+TARGETS="${TARGETS:-VirusStandalone}"
+cmake --build "$BUILD" --target $TARGETS
+[ "$TARGETS" = VirusStandalone ] && echo "built: $BUILD/Virus Standalone.app" || echo "built: $TARGETS in $BUILD"

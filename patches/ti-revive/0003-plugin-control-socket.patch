@@ -1,0 +1,578 @@
+diff --git a/native/plugin/CMakeLists.txt b/native/plugin/CMakeLists.txt
+index 168f1fe9..bb9ac65b 100644
+--- a/native/plugin/CMakeLists.txt
++++ b/native/plugin/CMakeLists.txt
+@@ -28,6 +28,11 @@ smtg_add_vst3plugin(VirusTINative PACKAGE_NAME "TI Revive"
+     ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+ )
+ target_link_libraries(VirusTINative PRIVATE sdk vstgui_support vticore)
++if(APPLE) # Virus Standalone: control socket for virus-mcp (source/vscontrol.h)
++    target_sources(VirusTINative PRIVATE source/vscontrol.mm)
++    set_source_files_properties(source/vscontrol.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
++    target_link_libraries(VirusTINative PRIVATE "-framework Foundation")
++endif()
+ # the CC chart of "Panel as MIDI controller" (#70) for the "?" menu, in Contents/Resources on every platform, so every
+ # package that carries the bundle carries it (the Windows MSI lists it: native/packaging/windows/native.wxs); made from
+ # docs/controller-cc.md by scripts/chart-pdf.py
+diff --git a/native/plugin/source/virusplugin.cpp b/native/plugin/source/virusplugin.cpp
+index 4d9a8b62..82facf63 100644
+--- a/native/plugin/source/virusplugin.cpp
++++ b/native/plugin/source/virusplugin.cpp
+@@ -1355,6 +1355,17 @@ tresult PLUGIN_API VirusPlugin::initialize(FUnknown *context)
+     if (r != kResultOk)
+         return r;
+     reset_members();
++#ifdef __APPLE__
++    // Virus Standalone: virus-mcp (Claude Code, Codex) sets parameters by name and plays notes in a DAW (vscontrol.h)
++    vs_control_ = std::make_unique<vs::PluginControl>(
++        this,
++        [this](uint8_t a, uint8_t b, uint8_t c) {
++            std::lock_guard<std::mutex> lk(vs_midi_mu_);
++            if (vs_midi_.size() < 512)
++                vs_midi_.push_back({a, b, c});
++        },
++        type_ == DeviceType::Snow ? "Snow" : "TI");
++#endif
+     // the host's UI thread (initialize runs there): knob moves -> host edits, window open or not (gesture_timer_)
+     auto tick = [this] {
+         gesture_timer_ran_.store(true, std::memory_order_relaxed);
+@@ -1711,6 +1722,9 @@ void VirusPlugin::reset_members()
+ 
+ tresult PLUGIN_API VirusPlugin::terminate()
+ {
++#ifdef __APPLE__
++    vs_control_.reset(); // before the controller goes: no more socket calls into it
++#endif
+     gestures_.flush([this](uint32_t id) { gesture_end(id, vti::GestureLog::Virus); });
+     note_probe_flush();
+     shutdown();
+@@ -2572,6 +2586,24 @@ tresult PLUGIN_API VirusPlugin::process(ProcessData &data)
+             }
+         }
+     }
++    // Virus Standalone: notes and CCs from the control socket (virus-mcp), the same way as the host's notes
++    if (out_ && vs_midi_mu_.try_lock()) {
++        const bool hold = starting_.load(std::memory_order_relaxed) || syncing_.load(std::memory_order_relaxed) ||
++                          state_hold_.holding(out_->busy(), now_ms());
++        for (const auto &x : vs_midi_) {
++            const uint8_t type = x[0] & 0xF0, ch = x[0] & 15;
++            const bool on = type == 0x90 && x[2] > 0;
++            if (on && hold)
++                continue;
++            evs.add(at(0), x.data(), 3);
++            if (on)
++                held_notes_.note_on(ch, x[1]);
++            else if (type == 0x80 || type == 0x90)
++                held_notes_.note_off(ch, x[1]);
++        }
++        vs_midi_.clear();
++        vs_midi_mu_.unlock();
++    }
+     // to the Virus in time order (clock ticks and events share the timeline); stable: at the same stamp automation
+     // stays before the notes, so a note starts with the new values (insertion sort: stable, no allocation on the
+     // audio thread, and the events come nearly in order)
+diff --git a/native/plugin/source/virusplugin.h b/native/plugin/source/virusplugin.h
+index bbaccc18..15851ff5 100644
+--- a/native/plugin/source/virusplugin.h
++++ b/native/plugin/source/virusplugin.h
+@@ -32,6 +32,10 @@
+ #include "device/noteprobe.h"
+ #include "device/sendbudget.h"
+ #include "device/cablerule.h"
++#ifdef __APPLE__
++#include "vscontrol.h" // Virus Standalone: control socket for virus-mcp
++#endif
++#include <array>
+ #include "device/dumppacer.h"
+ #include "device/startprogress.h"
+ #include "device/userrom.h"
+@@ -1133,6 +1137,11 @@ private:
+     std::string dm_output_path(int which) const;
+     bool od_changes_only_ = false; // outdelay-changes.on: not all 16 at every Play/Stop (E373)
+     HeldNotes held_notes_;          // process() records, setActive(false) releases (heldnotes.h)
++#ifdef __APPLE__
++    std::unique_ptr<vs::PluginControl> vs_control_; // Virus Standalone: local control socket (vscontrol.h)
++#endif
++    std::mutex vs_midi_mu_;                          // MIDI from the control socket, taken by process() (try_lock)
++    std::vector<std::array<uint8_t, 3>> vs_midi_;
+     StateHold state_hold_;          // setState while running: note-ons wait for the state (statehold.h, R8-1)
+     int release_held_notes(); // setActive(false), setState while running: only what is still held; how many sent
+     std::chrono::steady_clock::time_point od_next_{};
+diff --git a/native/plugin/source/vscontrol.h b/native/plugin/source/vscontrol.h
+new file mode 100644
+index 00000000..0ac54bb3
+--- /dev/null
++++ b/native/plugin/source/vscontrol.h
+@@ -0,0 +1,28 @@
++// vscontrol.h - Virus Standalone: a local control socket in the plug-in, so virus-mcp (Claude Code, Codex) can set
++// parameters by name and play notes while the plug-in runs in a DAW (Logic, GarageBand...). macOS only.
++// ~/Library/Application Support/Virus Standalone/plugin.sock (0600), one JSON object per line, the same protocol as
++// the app's control.sock: status, params, get_param {param|title}, set_param {param|title, value|text}, midi, notes,
++// all_notes_off. Parameter changes go through beginEdit/performEdit/endEdit, so the host sees them like a knob move
++// (and records them as automation when its automation is in write mode). No SysEx, no program change, no store.
++// Not started when the Virus Standalone app hosts the plug-in (it has its own socket, VS_STANDALONE_HOST) or when
++// another instance already serves the socket.
++#pragma once
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <string>
++
++namespace Steinberg::Vst { class EditController; }
++
++namespace vs {
++struct PluginControlState;
++class PluginControl {
++public:
++    // `midi` queues one channel message for the audio thread; called from any thread
++    PluginControl(Steinberg::Vst::EditController *ctl, std::function<void(uint8_t, uint8_t, uint8_t)> midi,
++                  std::string model);
++    ~PluginControl(); // stops the socket; call on the thread that runs the controller (the host's UI thread)
++private:
++    std::shared_ptr<PluginControlState> s_;
++};
++} // namespace vs
+diff --git a/native/plugin/source/vscontrol.mm b/native/plugin/source/vscontrol.mm
+new file mode 100644
+index 00000000..71de8a02
+--- /dev/null
++++ b/native/plugin/source/vscontrol.mm
+@@ -0,0 +1,414 @@
++// vscontrol.mm - see vscontrol.h
++#import <Foundation/Foundation.h>
++#include "vscontrol.h"
++#include "public.sdk/source/vst/vsteditcontroller.h"
++#include <algorithm>
++#include <atomic>
++#include <cmath>
++#include <mutex>
++#include <set>
++#include <thread>
++#include <pwd.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++using namespace Steinberg;
++using namespace Steinberg::Vst;
++
++namespace vs {
++
++struct PluginControlState {
++    std::mutex mu;
++    bool alive = true;                  // false after the destructor: no more controller calls
++    EditController *ctl = nullptr;      // used on the main thread only, while alive
++    std::function<void(uint8_t, uint8_t, uint8_t)> midi;
++    std::string model, path;
++    int fd = -1;
++    std::set<int> conns;
++    double budget = 120;                // rate limit: 60 changes/s, bursts of 120 (keep MIDI rates bounded)
++    CFAbsoluteTime budget_at = 0;
++    void send_midi(uint8_t a, uint8_t b, uint8_t c)
++    {
++        std::lock_guard<std::mutex> lk(mu);
++        if (alive && midi)
++            midi(a, b, c);
++    }
++};
++
++static std::string home_dir()
++{
++    if (const passwd *pw = getpwuid(getuid())) // the real home also in a sandboxed host's helper
++        if (pw->pw_dir)
++            return pw->pw_dir;
++    const char *h = getenv("HOME");
++    return h ? h : "";
++}
++
++static std::string utf8(const String128 s)
++{
++    NSUInteger n = 0;
++    while (n < 128 && s[n])
++        n++;
++    NSString *ns = [[NSString alloc] initWithCharacters:(const unichar *)s length:n];
++    return ns.UTF8String ? std::string(ns.UTF8String) : std::string();
++}
++
++static NSDictionary *param_dict(EditController *c, ParamID id)
++{
++    ParameterInfo pi{};
++    const int32 n = c->getParameterCount();
++    for (int32 i = 0; i < n; i++)
++        if (c->getParameterInfo(i, pi) == kResultOk && pi.id == id)
++            break;
++    const double v = c->getParamNormalized(id);
++    String128 t{};
++    c->getParamStringByValue(id, v, t);
++    return @{
++        @"id" : @(id),
++        @"title" : @(utf8(pi.title).c_str()),
++        @"units" : @(utf8(pi.units).c_str()),
++        @"steps" : @(pi.stepCount),
++        @"value" : @(v),
++        @"text" : @(utf8(t).c_str())
++    };
++}
++
++static bool visible(const ParameterInfo &pi)
++{
++    return !(pi.flags & ParameterInfo::kIsHidden) && !(pi.flags & ParameterInfo::kIsReadOnly);
++}
++
++static bool resolve(EditController *c, id key, ParamID &out, NSString **err)
++{
++    ParameterInfo pi{};
++    const int32 n = c->getParameterCount();
++    for (int32 i = 0; i < n; i++) {
++        if (c->getParameterInfo(i, pi) != kResultOk || !visible(pi))
++            continue;
++        if ([key isKindOfClass:NSNumber.class] && pi.id == [key unsignedIntValue]) {
++            out = pi.id;
++            return true;
++        }
++        if ([key isKindOfClass:NSString.class] &&
++            [key caseInsensitiveCompare:@(utf8(pi.title).c_str())] == NSOrderedSame) {
++            out = pi.id;
++            return true;
++        }
++    }
++    *err = [NSString stringWithFormat:@"unknown parameter %@ (use params to look up ids or exact titles)", key];
++    return false;
++}
++
++static int iarg(NSDictionary *r, NSString *k, int def)
++{
++    id v = r[k];
++    return [v isKindOfClass:NSNumber.class] ? [v intValue] : def;
++}
++
++static bool spend(PluginControlState &s, double n, NSString **err)
++{
++    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
++    s.budget = std::min(120.0, s.budget + (now - s.budget_at) * 60);
++    s.budget_at = now;
++    if (s.budget < n) {
++        *err = @"rate limited: at most 60 parameter/MIDI changes per second, try again shortly";
++        return false;
++    }
++    s.budget -= n;
++    return true;
++}
++
++// runs on the main thread (the controller's thread)
++static NSDictionary *handle(const std::shared_ptr<PluginControlState> &sp, NSDictionary *r, NSString **err)
++{
++    PluginControlState &s = *sp;
++    EditController *c = s.ctl;
++    NSString *cmd = [r[@"cmd"] isKindOfClass:NSString.class] ? r[@"cmd"] : @"";
++    if ([cmd isEqualToString:@"status"]) {
++        int parts = 0;
++        ParameterInfo pi{};
++        for (int32 i = 0; i < c->getParameterCount(); i++)
++            if (c->getParameterInfo(i, pi) == kResultOk && visible(pi)) {
++                int p = 0;
++                if (sscanf(utf8(pi.title).c_str(), "[%d]", &p) == 1)
++                    parts = std::max(parts, p);
++            }
++        return @{
++            @"loaded" : @YES,
++            @"host" : @"plugin",
++            @"hostProcess" : NSProcessInfo.processInfo.processName ?: @"",
++            @"model" : @(s.model.c_str()),
++            @"parts" : @(parts),
++            @"note" : @"Running as a plug-in inside a DAW: the pattern and transport belong to the DAW (use its own tools)."
++        };
++    }
++    if ([cmd isEqualToString:@"params"]) {
++        NSString *filter = [r[@"filter"] isKindOfClass:NSString.class] ? r[@"filter"] : @"";
++        const int part = iarg(r, @"part", 0), limit = std::max(1, iarg(r, @"limit", 200));
++        NSString *prefix = part > 0 ? [NSString stringWithFormat:@"[%d] ", part] : nil;
++        NSMutableArray *out = [NSMutableArray array];
++        int total = 0;
++        ParameterInfo pi{};
++        for (int32 i = 0; i < c->getParameterCount(); i++) {
++            if (c->getParameterInfo(i, pi) != kResultOk || !visible(pi))
++                continue;
++            NSString *t = @(utf8(pi.title).c_str());
++            if (prefix && ![t hasPrefix:prefix])
++                continue;
++            if (filter.length && [t rangeOfString:filter options:NSCaseInsensitiveSearch].location == NSNotFound)
++                continue;
++            if (total++ < limit)
++                [out addObject:param_dict(c, pi.id)];
++        }
++        return @{@"params" : out, @"total" : @(total)};
++    }
++    if ([cmd isEqualToString:@"get_param"] || [cmd isEqualToString:@"set_param"]) {
++        ParamID id = 0;
++        if (!resolve(c, r[@"param"] ?: r[@"title"], id, err))
++            return nil;
++        if ([cmd isEqualToString:@"set_param"]) {
++            ParamValue v = 0;
++            if ([r[@"text"] isKindOfClass:NSString.class]) {
++                NSString *t = r[@"text"];
++                String128 w{};
++                const NSUInteger len = std::min<NSUInteger>(t.length, 127);
++                [t getCharacters:(unichar *)w range:NSMakeRange(0, len)];
++                if (c->getParamValueByString(id, w, v) != kResultOk) {
++                    *err = [NSString stringWithFormat:@"the plug-in does not understand the value \"%@\" for this parameter", t];
++                    return nil;
++                }
++            } else if ([r[@"value"] isKindOfClass:NSNumber.class]) {
++                v = [r[@"value"] doubleValue];
++            } else {
++                *err = @"give value (0..1) or text";
++                return nil;
++            }
++            if (!spend(s, 1, err))
++                return nil;
++            v = std::clamp(v, 0.0, 1.0);
++            c->beginEdit(id); // like a knob move: the host takes it (and records it while writing automation)
++            c->setParamNormalized(id, v);
++            c->performEdit(id, v);
++            c->endEdit(id);
++        }
++        return param_dict(c, id);
++    }
++    if ([cmd isEqualToString:@"midi"]) {
++        const int st = iarg(r, @"status", 0), type = st & 0xF0;
++        if (st < 0x80 || st > 0xEF || (type != 0x80 && type != 0x90 && type != 0xA0 && type != 0xB0 && type != 0xD0 && type != 0xE0)) {
++            *err = @"only note off/on, poly pressure, control change, channel pressure and pitch bend are allowed";
++            return nil;
++        }
++        if (!spend(s, 1, err))
++            return nil;
++        s.midi((uint8_t)st, (uint8_t)(iarg(r, @"d1", 0) & 127), (uint8_t)(iarg(r, @"d2", 0) & 127));
++        return @{};
++    }
++    if ([cmd isEqualToString:@"notes"]) {
++        const int ch = std::clamp(iarg(r, @"channel", 1), 1, 16) - 1;
++        NSArray *notes = [r[@"notes"] isKindOfClass:NSArray.class] ? r[@"notes"] : @[];
++        if (notes.count > 256) {
++            *err = @"at most 256 notes per call";
++            return nil;
++        }
++        if (!spend(s, (double)notes.count, err))
++            return nil;
++        int scheduled = 0;
++        std::weak_ptr<PluginControlState> w = sp;
++        for (NSDictionary *n in notes) {
++            if (![n isKindOfClass:NSDictionary.class])
++                continue;
++            const int pitch = iarg(n, @"pitch", -1), vel = std::clamp(iarg(n, @"velocity", 100), 1, 127);
++            if (pitch < 0 || pitch > 127)
++                continue;
++            const double start = std::clamp([n[@"start_ms"] doubleValue], 0.0, 60000.0) / 1000.0;
++            const double dur = std::clamp(n[@"duration_ms"] ? [n[@"duration_ms"] doubleValue] : 400.0, 10.0, 30000.0) / 1000.0;
++            dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(start * NSEC_PER_SEC)), q, ^{
++                if (auto p = w.lock())
++                    p->send_midi((uint8_t)(0x90 | ch), (uint8_t)pitch, (uint8_t)vel);
++            });
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((start + dur) * NSEC_PER_SEC)), q, ^{
++                if (auto p = w.lock())
++                    p->send_midi((uint8_t)(0x80 | ch), (uint8_t)pitch, 0);
++            });
++            scheduled++;
++        }
++        return @{@"scheduled" : @(scheduled)};
++    }
++    if ([cmd isEqualToString:@"all_notes_off"]) {
++        const int ch = iarg(r, @"channel", 0);
++        for (int i = 0; i < 16; i++)
++            if (ch == 0 || ch == i + 1)
++                s.midi((uint8_t)(0xB0 | i), 123, 0);
++        return @{};
++    }
++    if ([cmd isEqualToString:@"get_pattern"] || [cmd isEqualToString:@"set_pattern"] || [cmd isEqualToString:@"transport"]) {
++        *err = @"the Virus runs as a plug-in inside a DAW now: the pattern and transport are the DAW's (use the DAW's own "
++               @"tools for tracks, regions and playback; parameters and notes work here)";
++        return nil;
++    }
++    *err = [NSString stringWithFormat:@"unknown command %@", cmd];
++    return nil;
++}
++
++static NSData *respond(const std::shared_ptr<PluginControlState> &sp, NSData *line)
++{
++    id req = [NSJSONSerialization JSONObjectWithData:line options:0 error:nil];
++    NSMutableDictionary *out = [NSMutableDictionary dictionary];
++    if (![req isKindOfClass:NSDictionary.class]) {
++        out[@"ok"] = @NO, out[@"error"] = @"invalid JSON request";
++    } else {
++        out[@"id"] = req[@"id"] ?: NSNull.null;
++        // the controller lives on the main thread; wait at most 5 s (a host busy on its main thread answers late)
++        __block NSDictionary *result = nil;
++        __block NSString *error = nil;
++        dispatch_semaphore_t done = dispatch_semaphore_create(0);
++        std::shared_ptr<PluginControlState> keep = sp;
++        dispatch_async(dispatch_get_main_queue(), ^{
++            @autoreleasepool {
++                bool alive;
++                {
++                    std::lock_guard<std::mutex> lk(keep->mu);
++                    alive = keep->alive;
++                }
++                NSString *e = nil;
++                if (!alive)
++                    e = @"the plug-in is closing";
++                else
++                    @try {
++                        result = handle(keep, req, &e);
++                    } @catch (NSException *ex) {
++                        e = ex.reason ?: @"exception";
++                    }
++                error = e;
++            }
++            dispatch_semaphore_signal(done);
++        });
++        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0)
++            out[@"ok"] = @NO, out[@"error"] = @"the DAW did not let the plug-in answer within 5 s";
++        else if (error)
++            out[@"ok"] = @NO, out[@"error"] = error;
++        else
++            out[@"ok"] = @YES, out[@"result"] = result ?: @{};
++    }
++    NSMutableData *d = [[NSJSONSerialization dataWithJSONObject:out options:0 error:nil] mutableCopy];
++    if (!d)
++        d = [[@"{\"ok\":false,\"error\":\"unserializable result\"}" dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
++    [d appendBytes:"\n" length:1];
++    return d;
++}
++
++static void serve(std::shared_ptr<PluginControlState> sp, int fd)
++{
++    NSMutableData *buf = [NSMutableData data];
++    uint8_t chunk[8192];
++    for (;;) {
++        const ssize_t n = read(fd, chunk, sizeof chunk);
++        if (n <= 0 || buf.length > (1 << 20))
++            break;
++        [buf appendBytes:chunk length:(NSUInteger)n];
++        for (;;) {
++            @autoreleasepool {
++                const uint8_t *b = (const uint8_t *)buf.bytes;
++                const void *nl = memchr(b, '\n', buf.length);
++                if (!nl)
++                    break;
++                const NSUInteger len = (NSUInteger)((const uint8_t *)nl - b);
++                NSData *line = [buf subdataWithRange:NSMakeRange(0, len)];
++                [buf replaceBytesInRange:NSMakeRange(0, len + 1) withBytes:nullptr length:0];
++                if (!line.length)
++                    continue;
++                NSData *d = respond(sp, line);
++                if (write(fd, d.bytes, d.length) != (ssize_t)d.length)
++                    goto done;
++            }
++        }
++    }
++done:
++    {
++        std::lock_guard<std::mutex> lk(sp->mu);
++        if (sp->conns.erase(fd))
++            close(fd);
++    }
++}
++
++PluginControl::PluginControl(EditController *ctl, std::function<void(uint8_t, uint8_t, uint8_t)> midi, std::string model)
++{
++    if (getenv("VS_STANDALONE_HOST")) // the Virus Standalone app hosts us and has its own control.sock
++        return;
++    const std::string dir = home_dir() + "/Library/Application Support/Virus Standalone";
++    mkdir(dir.c_str(), 0700);
++    sockaddr_un addr{};
++    addr.sun_family = AF_UNIX;
++    const std::string path = dir + "/plugin.sock";
++    if (path.size() >= sizeof addr.sun_path)
++        return;
++    strlcpy(addr.sun_path, path.c_str(), sizeof addr.sun_path);
++    // another instance (another track, or another host) already serves it: leave it
++    const int probe = socket(AF_UNIX, SOCK_STREAM, 0);
++    if (probe >= 0) {
++        const bool taken = connect(probe, (sockaddr *)&addr, sizeof addr) == 0;
++        close(probe);
++        if (taken)
++            return;
++    }
++    unlink(addr.sun_path);
++    const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
++    if (fd < 0)
++        return;
++    const mode_t old = umask(0077);
++    const int rc = bind(fd, (sockaddr *)&addr, sizeof addr);
++    umask(old);
++    if (rc != 0 || listen(fd, 4) != 0) {
++        close(fd);
++        return;
++    }
++    chmod(addr.sun_path, 0600);
++    s_ = std::make_shared<PluginControlState>();
++    s_->ctl = ctl;
++    s_->midi = std::move(midi);
++    s_->model = std::move(model);
++    s_->path = path;
++    s_->fd = fd;
++    s_->budget_at = CFAbsoluteTimeGetCurrent();
++    std::shared_ptr<PluginControlState> sp = s_;
++    std::thread([sp, fd] {
++        for (;;) {
++            const int c = accept(fd, nullptr, nullptr);
++            if (c < 0)
++                break; // the destructor closed the listening socket
++            {
++                std::lock_guard<std::mutex> lk(sp->mu);
++                if (!sp->alive) {
++                    close(c);
++                    break;
++                }
++                sp->conns.insert(c);
++            }
++            std::thread(serve, sp, c).detach();
++        }
++    }).detach();
++}
++
++PluginControl::~PluginControl()
++{
++    if (!s_)
++        return;
++    std::lock_guard<std::mutex> lk(s_->mu);
++    s_->alive = false;
++    s_->ctl = nullptr;
++    s_->midi = nullptr;
++    shutdown(s_->fd, SHUT_RDWR); // wakes accept()
++    close(s_->fd);
++    for (int c : s_->conns) {
++        shutdown(c, SHUT_RDWR);
++        close(c);
++    }
++    s_->conns.clear();
++    unlink(s_->path.c_str()); // the next instance (another track, a reopened project) can take the name
++}
++
++} // namespace vs
+diff --git a/native/src/access/accessfiles.cpp b/native/src/access/accessfiles.cpp
+index 1348167c..1e2550d5 100644
+--- a/native/src/access/accessfiles.cpp
++++ b/native/src/access/accessfiles.cpp
+@@ -1,5 +1,9 @@
+ // accessfiles.cpp - see accessfiles.h. The PE resource reader handles the standard three-level resource tree
+ // (type / name / language) of a PE32+ or PE32 image; only named types "XML" and "PNG" are collected.
++#ifdef __APPLE__
++#include <pwd.h>
++#include <unistd.h>
++#endif
+ #include "accessfiles.h"
+ #include "model/utf8.h"
+ #include <cstdio>
+@@ -427,6 +431,9 @@ std::unique_ptr<AccessFiles> AccessFiles::open(const std::string &hint, std::str
+             cands.push_back(p + "/" + common);
+ #elif defined(__APPLE__)
+     cands.push_back("/Library/Application Support/" + common + "/Virus Control.bundle");
++    // Virus Standalone: the app keeps the Access files in its own folder; the plug-in in a DAW finds them there too
++    if (const passwd *pw = getpwuid(getuid()); pw && pw->pw_dir)
++        cands.push_back(std::string(pw->pw_dir) + "/Library/Application Support/Virus Standalone/Access");
+ #else
+     // TI Revive's Linux installer writes the folder it installed the Access software to (any Wine prefix): a DAW
+     // started from the desktop does not see WINEPREFIX

@@ -129,7 +129,7 @@ static NSDictionary *tool(NSString *name, NSString *title, NSString *desc, NSDic
                                @"openWorldHint": @NO}};
 }
 
-static NSString *const kNeedsApp = @" Requires the Virus Standalone app to be running (talks to it over a local socket).";
+static NSString *const kNeedsApp = @" Needs the Virus Standalone app running, or the TI Revive (Snow) plug-in open in a DAW (Logic, GarageBand; installed by scripts/install-au.sh). In a DAW the plug-in answers status, parameters and notes; the pattern and transport are the DAW's, so use the DAW's own tools for tracks, regions and playback there.";
 static NSString *const kParts = @" Snow parts 1-4 = MIDI channels 1-4 (TI/TI2: 16 parts on channels 1-16).";
 
 static NSArray *toolList(void)
@@ -411,8 +411,11 @@ static void handle(NSDictionary *msg)
             @"capabilities": @{@"tools": @{@"listChanged": @NO}},
             @"serverInfo": @{@"name": @"virus-standalone", @"title": @"Virus Standalone", @"version": @VS_VERSION},
             @"instructions":
-                @"Controls the Virus Standalone app (Access Virus TI/TI2/Snow hardware synth host on this Mac) and "
-                @"searches the Access Virus manuals. virus_* tools need the app running; manuals_* and "
+                @"Controls the Access Virus TI/TI2/Snow hardware synth on this Mac and searches the Access Virus "
+                @"manuals. virus_* tools talk to the Virus Standalone app, or, when the app is not running, to the "
+                @"TI Revive plug-in open in a DAW such as Logic (virus_status says which: host \"plugin\"); in a DAW "
+                @"only status, parameters and notes work here, the DAW's own tools handle tracks, regions and "
+                @"playback, and a parameter set here reaches the DAW like a knob move. manuals_* and "
                 @"controls_explain work without it. Manuals are English: translate questions to English synth terms "
                 @"before manuals_search. controls_explain returns Korean explanations of on-screen controls. Snow "
                 @"parts 1-4 = MIDI channels 1-4. Change parameters sparingly (the app rate-limits them); there is "

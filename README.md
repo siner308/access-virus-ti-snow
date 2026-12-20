@@ -29,7 +29,7 @@ app/                  이 레포의 호스트 앱
   main.mm             창, 메뉴, 시작/종료 순서
 cmake/broker.cmake    libusb 정적 빌드 + broker 빌드
 cmake/mcp.cmake       virus-mcp 빌드
-patches/ti-revive/    이 앱이 TI Revive에 더한 수정 (scripts/build.sh가 서브모듈에 적용)
+patches/ti-revive/    이 앱이 TI Revive에 더한 수정 (scripts/build.sh가 서브모듈에 적용): 0003은 플러그인 안의 제어 소켓
 scripts/skin-labels.swift, skin-labels-ko.py
                       한글 패치 표를 만드는 도구 (macOS Vision OCR로 라벨 위치를 찾고 번역을 붙인다)
 ```
@@ -136,6 +136,20 @@ codex mcp add virus -- "/Applications/Virus Standalone.app/Contents/Helpers/viru
 - 앱 조작 도구는 앱이 실행 중일 때만 됩니다. MCP 서버는 앱이 여는 `~/Library/Application Support/Virus Standalone/control.sock`(이 사용자만 쓸 수 있는 Unix 소켓)으로 앱에 요청합니다.
 - 장비 보호: SysEx, 프로그램 체인지, 패치 저장(store) 도구는 없습니다. 파라미터·MIDI 변경은 앱이 초당 60개(한꺼번에 120개)까지만 받습니다. 시간에 따라 움직이는 값은 오토메이션 레인으로 넣습니다.
 - 소켓으로 바꾼 패턴은 ⌘Z로 되돌릴 수 있습니다.
+
+### Logic·GarageBand에서 (DAW 안의 Virus)
+
+곡은 DAW에서 만들고 Virus는 그 안의 악기로 쓸 때도 같은 `virus` MCP로 Virus를 다룹니다. 이 레포의 수정이 들어간 TI Revive Audio Unit을 설치합니다:
+
+```bash
+./scripts/install-au.sh
+```
+
+- `~/Library/Audio/Plug-Ins/Components/TI Revive (Snow).component`가 설치됩니다 (`AU_KINDS="snow ti"`면 TI용도). Logic에서 소프트웨어 악기 트랙에 "TI Revive (Snow)"를 넣습니다.
+- 플러그인이 `~/Library/Application Support/Virus Standalone/plugin.sock`을 엽니다. `virus-mcp`는 앱의 `control.sock`이 없으면 이 소켓에 붙습니다 (`virus_status`의 `host`가 `"plugin"`).
+- DAW 안에서는 상태, 파라미터(이름으로 찾기·읽기·바꾸기), 노트·MIDI만 됩니다. 패턴과 재생은 DAW의 것이라 DAW용 MCP로 다룹니다. 여기서 바꾼 파라미터는 손으로 노브를 돌린 것처럼 DAW에 전달되고, DAW 오토메이션이 쓰기 모드면 기록됩니다.
+- 플러그인은 Access 파일을 시스템 위치에 더해 이 앱의 폴더(`~/Library/Application Support/Virus Standalone/Access`)에서도 찾습니다. 앱에서 한 번 설정했으면 DAW에서 따로 설치할 것이 없습니다.
+- Virus는 한 번에 한 프로그램만 쓸 수 있어서, DAW에서 쓰는 동안에는 이 앱을 끄세요. 트랙 여러 개에 플러그인을 넣으면 처음 연 것 하나만 소켓을 엽니다.
 - 매뉴얼은 `~/Library/Application Support/Virus Standalone/Manuals/pdf/`의 PDF를 읽습니다 (Access 자료라 레포와 앱에는 들어 있지 않습니다. virus.info에서 받아 넣습니다). 처음 검색할 때 글자를 꺼내 `Manuals/cache/`에 저장하느라 십여 초 걸리고, 그다음부터는 바로 나옵니다.
 
 ## 큰 화면

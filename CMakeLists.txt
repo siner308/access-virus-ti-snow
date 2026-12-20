@@ -20,7 +20,9 @@ if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 # ---- TI Revive (플러그인 VST3 + vticore) ----
-set(VTI_NATIVE_AU OFF CACHE BOOL "" FORCE)          # Audio Unit은 필요 없다
+# Audio Unit: 앱에는 필요 없고, Logic·GarageBand에서 쓸 때만 scripts/install-au.sh가 켠다
+option(VS_BUILD_AU "TI Revive Audio Unit도 빌드 (Logic, GarageBand)" OFF)
+set(VTI_NATIVE_AU ${VS_BUILD_AU} CACHE BOOL "" FORCE)
 set(SMTG_BUILD_UNIVERSAL_BINARY OFF CACHE BOOL "" FORCE) # CMAKE_OSX_ARCHITECTURES를 따르게
 add_subdirectory(external/ti-revive/native tirevive EXCLUDE_FROM_ALL)
 get_target_property(VS_VST3_PACKAGE VirusTINative SMTG_PLUGIN_PACKAGE_PATH)

@@ -167,6 +167,8 @@ static NSString *supportDir(void)
     NSString *bundle = NSBundle.mainBundle.bundlePath;
     // 앱 안에 든 broker를 쓰게 한다 (TI Revive를 따로 설치하지 않아도 된다)
     setenv("TIREVIVE_BROKER", [bundle stringByAppendingPathComponent:@"Contents/Helpers/tirevive-broker"].UTF8String, 1);
+    // 플러그인 안의 제어 소켓(plugin.sock)은 DAW용이다. 이 앱에서는 앱의 control.sock이 맡는다
+    setenv("VS_STANDALONE_HOST", "1", 1);
     // 스킨은 TI Revive 설정 파일의 skin-modern으로 고른다 (보기 메뉴, 플러그인 Options 페이지). 기본은 원래 Access 스킨.
     // VTI_SKIN_MODERN 환경변수는 설정보다 앞서므로 앱에서는 정하지 않는다 (정하면 실행 중 전환이 막힌다)
     _frame.app = self;

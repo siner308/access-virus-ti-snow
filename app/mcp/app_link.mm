@@ -16,17 +16,20 @@ static const size_t kMaxResponse = 32u << 20; // 패턴·파라미터 목록이 
 
 static NSString *notRunning(void)
 {
-    return @"Virus Standalone 앱이 실행 중이 아닙니다. 앱을 실행한 뒤 다시 시도하세요. "
-           @"(The Virus Standalone app is not running. Start the app and try again.)";
+    return @"Virus Standalone 앱도, DAW 안의 TI Revive 플러그인도 실행 중이 아닙니다. 앱을 실행하거나 DAW에서 "
+           @"TI Revive (Snow) 플러그인을 연 뒤 다시 시도하세요. (Neither the Virus Standalone app nor the TI Revive "
+           @"plug-in in a DAW is running. Start the app, or open the TI Revive plug-in in Logic/GarageBand, and try again.)";
 }
 
-static NSString *socketPath(void)
+// 앱의 control.sock이 먼저, 없으면 DAW에서 도는 TI Revive 플러그인의 plugin.sock (scripts/install-au.sh로 설치한 것)
+static NSArray<NSString *> *socketPaths(void)
 {
     // 테스트용으로만 바꾼다 (가짜 서버를 실제 앱 자리에 띄우지 않으려고)
     const char *env = getenv("VIRUS_STANDALONE_SOCKET");
     if (env && *env)
-        return @(env);
-    return [VMSupportDir() stringByAppendingPathComponent:@"control.sock"];
+        return @[ @(env) ];
+    return @[ [VMSupportDir() stringByAppendingPathComponent:@"control.sock"],
+              [VMSupportDir() stringByAppendingPathComponent:@"plugin.sock"] ];
 }
 
 static int64_t nowMs(void)
@@ -112,8 +115,10 @@ NSDictionary *VMAppCommand(NSString *cmd, NSDictionary *args, NSString **error)
     std::string out((const char *)body.bytes, body.length);
     out += '\n';
 
-    int err = 0;
-    const int fd = connectUnix(socketPath(), &err);
+    int err = 0, fd = -1;
+    for (NSString *path in socketPaths())
+        if ((fd = connectUnix(path, &err)) >= 0)
+            break;
     if (fd < 0) {
         if (err == ENOENT || err == ECONNREFUSED || err == ENOTDIR)
             *error = notRunning();
